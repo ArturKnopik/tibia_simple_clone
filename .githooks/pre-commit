@@ -1,0 +1,13 @@
+#!/bin/sh
+# Rejects commits with unformatted C++ files. Enable once per clone:  git config core.hooksPath .githooks
+files=$(git diff --cached --name-only --diff-filter=ACMR -- '*.cpp' '*.h')
+[ -z "$files" ] && exit 0
+cf=${CLANG_FORMAT:-clang-format}
+if ! command -v "$cf" >/dev/null 2>&1; then
+    echo "pre-commit: clang-format not found (set CLANG_FORMAT), skipping format check"
+    exit 0
+fi
+echo "$files" | tr '\n' '\0' | xargs -0 "$cf" --dry-run --Werror --style=file || {
+    echo "pre-commit: run .\tools\format.ps1 (or clang-format -i) and stage the changes"
+    exit 1
+}

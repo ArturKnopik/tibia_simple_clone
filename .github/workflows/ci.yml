@@ -1,0 +1,116 @@
+# Pull request checks: code format + Windows build (Server, Client, MapEditor, Tests) + unit/integration tests.
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  # same vcpkg commit as the development machines; bump together with dependency updates
+  VCPKG_COMMIT: 9e44ec0e9f247d77c230ced0ee66c76296837807
+  CLANG_FORMAT_VERSION: 19.1.5
+
+jobs:
+  format:
+    name: Format (clang-format)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install clang-format ${{ env.CLANG_FORMAT_VERSION }}
+        run: pipx install clang-format==${{ env.CLANG_FORMAT_VERSION }}
+
+      - name: Check formatting
+        run: |
+          git ls-files -z '*.cpp' '*.h' | xargs -0 clang-format --dry-run --Werror --style=file
+
+      - name: Check Python tools compile
+        run: python3 -m py_compile tools/*.py
+
+  build:
+    name: Build and test (Windows, ${{ matrix.config }})
+    runs-on: windows-2022
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        config: [Release]
+    env:
+      VCPKG_ROOT: ${{ github.workspace }}/vcpkg
+      VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}/vcpkg-bincache
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Checkout vcpkg
+        uses: actions/checkout@v4
+        with:
+          repository: microsoft/vcpkg
+          ref: ${{ env.VCPKG_COMMIT }}
+          path: vcpkg
+
+      - name: Bootstrap vcpkg
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force $env:VCPKG_DEFAULT_BINARY_CACHE | Out-Null
+          & "$env:VCPKG_ROOT\bootstrap-vcpkg.bat" -disableMetrics
+
+      - name: Restore vcpkg packages
+        id: vcpkg-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.VCPKG_DEFAULT_BINARY_CACHE }}
+          key: vcpkg-${{ runner.os }}-${{ env.VCPKG_COMMIT }}-${{ hashFiles('vcpkg.json') }}
+          restore-keys: |
+            vcpkg-${{ runner.os }}-${{ env.VCPKG_COMMIT }}-
+
+      # vcpkg installs the dependencies here (manifest mode); the first run takes long, later runs use the cache
+      - name: Configure
+        shell: pwsh
+        run: cmake --preset windows -DGAME2D_BUILD_CLIENT=ON -DGAME2D_BUILD_EDITOR=ON -DGAME2D_BUILD_TESTS=ON
+
+      - name: Save vcpkg packages
+        if: steps.vcpkg-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.VCPKG_DEFAULT_BINARY_CACHE }}
+          key: vcpkg-${{ runner.os }}-${{ env.VCPKG_COMMIT }}-${{ hashFiles('vcpkg.json') }}
+
+      - name: Build
+        shell: pwsh
+        run: cmake --build vstudio --config ${{ matrix.config }} --parallel -- /nologo /v:minimal
+
+      - name: Test
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          & "vstudio\bin\${{ matrix.config }}\Tests.exe" --gtest_brief=1 --gtest_output=xml:test-results.xml 2>&1 | ForEach-Object { "$_" }
+          exit $LASTEXITCODE
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results-${{ matrix.config }}
+          path: test-results.xml
+          if-no-files-found: ignore
+
+      - name: Upload binaries
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: game2d-windows-${{ matrix.config }}
+          path: |
+            vstudio/bin/${{ matrix.config }}/*.exe
+            vstudio/bin/${{ matrix.config }}/*.dll
+          retention-days: 7

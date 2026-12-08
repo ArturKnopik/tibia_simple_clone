@@ -1,0 +1,15 @@
+{
+  "name": "game2d",
+  "version-string": "0.1.0",
+  "dependencies": [
+    "boost-asio",
+    "sfml",
+    "imgui",
+    "imgui-sfml",
+    "luajit",
+    "sol2",
+    "nlohmann-json",
+    "libsodium",
+    "gtest"
+  ]
+}
