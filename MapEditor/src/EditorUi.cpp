@@ -300,6 +300,7 @@ void EditorApp::uiItemTypeFields(ItemType& t) {
     ImGui::Checkbox("Movable", &t.movable);
     ImGui::Checkbox("Stackable", &t.stackable);
     ImGui::SliderInt("Elevation px", &t.elevation, 0, 24);
+    ImGui::TextDisabled("File: Data/%s", t.file.empty() ? "items.json" : t.file.c_str());
 }
 
 void EditorApp::uiSheetCombo(ItemType& t) {
@@ -322,6 +323,9 @@ void EditorApp::uiItemTypeButtons() {
         nt.id = types_.nextFreeId();
         nt.name = "new item";
         nt.sprite.sheet = types_.sheets.empty() ? "" : types_.sheets.begin()->first;
+        // same sub-file as the selected type, so related types stay together
+        const ItemType* selected = types_.get(brushItem_);
+        nt.file = selected && !selected->file.empty() ? selected->file : "items/new.json";
         types_.add(nt);
         brushItem_ = nt.id;
     }

@@ -41,13 +41,17 @@ struct ItemType {
     bool stackable = false;  // has a count
     int elevation = 0;       // pixel height: items placed on top are drawn raised (TFS "hasHeight")
     std::string description;
+    std::string file;  // sub-file of items.json the type is defined in ("" = items.json itself)
 };
 
-// Registry of item types. Loaded from Data/items.json, shared by server, client and editor.
+// Registry of item types, shared by server, client and editor. Data/items.json holds the shared settings
+// (tileSize, sheets) and lists the sub-files ("files") that define the item types, e.g.
+// Data/items/ground.json = {"items": [...]} (or a single item object). See Serialization/JsonManifest.h.
 class ItemTypes {
 public:
-    bool load(const std::filesystem::path& path, std::string& error);
-    bool save(const std::filesystem::path& path) const;
+    bool load(const std::filesystem::path& mainFile, std::string& error);
+    // Writes items.json and every sub-file; types are written back to the file they came from.
+    bool save(const std::filesystem::path& mainFile) const;
 
     const ItemType* get(uint16_t id) const { return id < byId_.size() && byId_[id].id == id && id != 0 ? &byId_[id] : nullptr; }
     ItemType* getMutable(uint16_t id) { return id < byId_.size() && byId_[id].id == id && id != 0 ? &byId_[id] : nullptr; }
@@ -57,10 +61,8 @@ public:
 
     int tileSize = 32;
     std::map<std::string, std::string> sheets;  // sheet name -> path relative to data root
-    uint32_t hash() const { return hash_; }     // content hash used for client/server version check
-
-private:
-    bool loadJson(const nlohmann::json& j, std::string& error);
+    std::vector<std::string> files;             // sub-files listed in items.json, in order
+    uint32_t hash() const { return hash_; }     // content hash of all files, for the client/server check
 
     std::vector<ItemType> byId_;
     uint32_t hash_ = 0;

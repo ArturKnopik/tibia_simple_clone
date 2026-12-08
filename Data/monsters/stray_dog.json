@@ -1,0 +1,14 @@
+{
+  "name": "Stray Dog",
+  "outfit": 5,
+  "health": 30,
+  "stepMs": 400,
+  "minDamage": 1,
+  "maxDamage": 3,
+  "attackMs": 2000,
+  "armor": 0,
+  "experience": 10,
+  "viewRange": 4,
+  "corpse": 91,
+  "passive": true
+}

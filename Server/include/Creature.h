@@ -61,7 +61,7 @@ public:
     }
 
     std::shared_ptr<ClientSink> sink;
-    std::string accountEmail;
+    std::string accountLogin;
     std::optional<Direction> pendingWalk;
     std::map<std::string, int64_t> storage;  // quest/progress values (Lua)
     int level = 1;
@@ -70,7 +70,7 @@ public:
     Clock::time_point nextRegenAt{};
 };
 
-// Static monster definition loaded from Data/monsters.json.
+// Static monster definition loaded from the files listed in Data/monsters.json.
 struct MonsterType {
     std::string name;
     uint16_t outfit = 4;

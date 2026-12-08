@@ -1,11 +1,15 @@
 // Startup, main loop and network handling of the game client.
 #include "GameClient.h"
 
+#include <cmath>
+
 #include "Core/Log.h"
+#include "ui/HudWindows.h"
 
 namespace g2d {
 
-constexpr unsigned WINDOW_W = VISIBLE_W * TILE_PX * 2;
+// Default window: the map at 2x plus the side panel (at the current HUD scale).
+constexpr unsigned GAME_W = VISIBLE_W * TILE_PX * 2;
 constexpr unsigned WINDOW_H = VISIBLE_H * TILE_PX * 2;
 
 GameClient::GameClient(ClientOptions opts) : opts_(std::move(opts)) {}
@@ -52,7 +56,7 @@ int GameClient::run() {
     createWindow();
     world_ = std::make_unique<ClientWorld>(types_);
     buildUi();
-    if (opts_.autoLogin && !opts_.email.empty()) {
+    if (opts_.autoLogin && !opts_.login.empty()) {
         startLogin();
     }
     while (window_.isOpen()) {
@@ -88,7 +92,8 @@ void GameClient::createWindow() {
     if (windowFullscreen_) {
         window_.create(sf::VideoMode::getDesktopMode(), title, sf::State::Fullscreen);
     } else {
-        window_.create(sf::VideoMode({WINDOW_W, WINDOW_H}), title);
+        const unsigned panel = unsigned(std::lround(ui::SidePanel::WIDTH * settings_.hudScale));
+        window_.create(sf::VideoMode({GAME_W + panel, WINDOW_H}), title);
     }
     window_.setVerticalSyncEnabled(settings_.vsync);
     window_.setFramerateLimit(settings_.vsync ? 0 : unsigned(settings_.fpsLimit));
@@ -124,10 +129,10 @@ void GameClient::startLogin() {
     if (state_ != State::Login) {
         return;
     }
-    opts_.email = login_->email();
+    opts_.login = login_->loginName();
     opts_.password = login_->password();
-    if (opts_.email.empty() || opts_.password.empty()) {
-        setStatus("Enter email and password.");
+    if (opts_.login.empty() || opts_.password.empty()) {
+        setStatus("Enter login and password.");
         return;
     }
     net_.reset();
@@ -162,7 +167,7 @@ void GameClient::updateNetwork() {
 void GameClient::onConnected() {
     auto w = message(ClientOp::LoginRequest);
     w.add<uint16_t>(PROTOCOL_VERSION);
-    w.addString(opts_.email);
+    w.addString(opts_.login);
     w.addString(opts_.password);
     net_->send(std::move(w));
     state_ = State::Authenticating;

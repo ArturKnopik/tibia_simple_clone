@@ -70,6 +70,9 @@ bool GameClient::handleMouse(const sf::Event& e) {
     if (!m) {
         return false;
     }
+    if (!inGameFrame(m->position)) {
+        return true;  // the covered area around the game frame does nothing
+    }
     if (m->button == sf::Mouse::Button::Left) {
         const ClientCreature* c = creatureAt(m->position);
         if (c && c->info.type == CreatureType::Monster) {

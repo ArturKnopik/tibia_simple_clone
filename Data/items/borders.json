@@ -1,0 +1,9 @@
+{
+ "items": [
+  {"id":40,"name":"flowers","kind":"border","sheet":"terrain","sprite":35},
+  {"id":41,"name":"grass edge","kind":"border","sheet":"terrain","sprite":60},
+  {"id":42,"name":"pebbles","kind":"border","sheet":"terrain","sprite":61},
+  {"id":43,"name":"carpet","kind":"border","sheet":"terrain","sprite":62},
+  {"id":44,"name":"mushrooms","kind":"border","sheet":"terrain","sprite":63}
+ ]
+}

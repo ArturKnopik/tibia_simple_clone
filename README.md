@@ -17,7 +17,7 @@ Three applications sharing one library:
 * [vcpkg](https://github.com/microsoft/vcpkg) with the `VCPKG_ROOT` environment variable set
   (or pass `-VcpkgRoot <path>` to the build script).
 * Dependencies are installed automatically on first configure from `vcpkg.json`
-  (SFML 3, Boost.Asio, LuaJIT, sol2, Dear ImGui + imgui-sfml, nlohmann-json, libsodium, GoogleTest).
+  (SFML 3, Boost.Asio, LuaJIT, sol2, Dear ImGui + imgui-sfml, nlohmann-json, GoogleTest).
   The first build takes a few minutes; later builds are incremental.
 
 ## Build
@@ -72,17 +72,23 @@ cmake --build build --config Release
 
 ### Test accounts
 
-Stored in `Data/accounts.txt` as Argon2id hashes (format `email|hash|characterName[|outfit]`):
+Stored in `Data/accounts.txt` as plain text (format `login|password|characterName[|outfit]`).
+The login can be any text (case-insensitive) without `|`, control characters or surrounding spaces:
 
-| Email | Password | Character |
+| Login | Password | Character |
 |---|---|---|
-| `test@example.com` | `TestPassword123` | Knight |
-| `player2@example.com` | `AnotherPassword456` | Mage |
+| `a@a` | `a` | Knight |
+| `b@b` | `b` | Mage |
 | `player3@example.com` | `ThirdPassword789` | Ranger |
 
-New hash: `Server.exe --hash-password <password>`. Plain-text passwords (`plain:secret`) are accepted
-only with `"allowPlainPasswords": true` in `Server/config/server.json` (dev only).
 Player positions and Lua storage are saved to `Data/players/` on logout.
+
+### Deployment
+
+`deploy.bat` (or `.\deploy.ps1`) builds Release and copies everything needed to run into `deployment\`:
+`Server\` (exe, DLLs incl. MSVC runtime, `config\server.json`, `Data\`, `Maps\`, `Lua\`) and `Client\`
+(exe, DLLs, `Assets\`, `Data\items.json` + `Data\items\`). Player saves, `accounts.txt` and `server.json` already in
+`deployment\` are kept on redeploy (`-Overwrite` replaces the last two). Other options: `-SkipBuild`, `-Zip`.
 
 ### Configuration
 
@@ -102,7 +108,7 @@ The HUD windows (Status, Chat, Menu) can be dragged by their title bar; chat his
 bars, vertical sync, FPS limit; saved to `Data/client_settings.json` when the window is closed and on exit.
 **Debug mode** (`--debug` or `"debug": true` in that file) adds a Debug section and keys: fullscreen (F11),
 zoom (mouse wheel, `+`/`-`), tile stack (F2), collision overlay (F3), and a detailed status line.
-Chat commands: `!pos`, `!steps`, `!stats`. Options: `--host --port --email --password --autologin --debug`,
+Chat commands: `!pos`, `!steps`, `!stats`. Options: `--host --port --login --password --autologin --debug`,
 automation: `--script ddww --screenshot out.png` (script keys: w/a/s/d walk, c collision, k stack, z zoom out,
 o settings; without `--autologin` the screenshot shows the login screen).
 
@@ -129,7 +135,8 @@ Client/        game client
 MapEditor/     map editor
 Tests/         unit + integration tests
 Lua/           events/, scripts/ (incl. scripts/maps/), modules/
-Data/          items.json (item types), monsters.json, spawns.json, accounts.txt, players/ (runtime)
+Data/          items.json + items/ (item types), monsters.json + monsters/, spawns.json, accounts.txt,
+               players/ (runtime)
 Maps/          town.json, forest.json (map format v1)
 Assets/        Tilesets/, Sprites/, Fonts/ (optional .ttf; otherwise a Windows system font is used)
 tools/         gen_assets.py, gen_maps.py (regenerate placeholder art and test maps)
@@ -157,18 +164,29 @@ tools/         gen_assets.py, gen_maps.py (regenerate placeholder art and test m
   the new row/column (`MapSlice`); clients drop tiles that left the view.
 * **Protocol:** every message is a `NetworkMessage` whose body starts with a `uint32` opcode;
   frames are `[u16 len][u8 flags][u32 adler32][payload]`, large messages are fragmented.
-* **Security:** server-authoritative movement, Argon2id passwords, generic login errors,
+* **Security:** server-authoritative movement, plain-text passwords, generic login errors,
   no concurrent logins, rate limiting, plaintext only on loopback unless `allowInsecureRemote`
   (TLS is the next step before exposing the server publicly).
 * **Stairs/holes/ladders** move you like a normal step onto the other floor (no teleport); upper floors
   are offset one tile up-left, so stairs-up and the stairs-down above them share a screen spot.
-* **Monsters & combat:** types in `Data/monsters.json`, spawns in `Data/spawns.json` (`spawnMonsters`
+* **Data files (items, monsters):** a main JSON lists its sub-files, each sub-file defines one element
+  (a single object) or several (an `items` / `monsters` array); paths are relative to the main file:
+  ```text
+  Data/monsters.json        {"files": ["monsters/rat.json", "monsters/wolf.json"]}
+  Data/monsters/rat.json    {"name": "Rat", "health": 20, "corpse": 90}
+  Data/items.json           {"tileSize": 32, "sheets": {...}, "files": ["items/ground.json", ...]}
+  Data/items/ground.json    {"items": [{"id": 1, "name": "grass", "kind": "ground", ...}, ...]}
+  ```
+  To add a monster: create `Data/monsters/<name>.json` and list it in `Data/monsters.json`. The map
+  editor saves item types back to the file they came from (new types: the selected type's file,
+  imported tilesets: `items/<sheet>.json`). Item ids and monster names must be unique across files.
+* **Monsters & combat:** types in `Data/monsters/` (listed by `Data/monsters.json`), spawns in `Data/spawns.json` (`spawnMonsters`
   in `server.json`), A* pathfinding, melee/ranged attacks, health bars, experience/levels, death penalty,
   corpses, protection zones (tile flag `PZ` in the editor). Lua: `Game.createMonster(name, map, pos)`,
   `creature:getHealth()/addHealth(n)`, `player:getLevel()/addExperience(n)`, events `kill`, `death`.
 * **Art style:** oblique (cavalier) projection: height goes 45° up-left (32 px = one floor), walls are
   boxes with top/south/east faces, objects up to 2x2 tiles (`width`/`height` in `items.json`).
-  `python tools/gen_assets.py` regenerates the sprite sheets and `Data/items.json`.
+  `python tools/gen_assets.py` regenerates the sprite sheets and the item files (`Data/items.json` + `Data/items/`).
 * **Lua:** `Lua/events`, `Lua/scripts`, map scripts in `Lua/scripts/maps`; scripts hold creature
   handles (ids), all world changes go through validated `Game` methods.
 

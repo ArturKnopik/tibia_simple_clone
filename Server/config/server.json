@@ -10,7 +10,6 @@
   "monstersFile": "Data/monsters.json",
   "spawnsFile": "Data/spawns.json",
   "spawnMonsters": true,
-  "allowPlainPasswords": false,
   "allowInsecureRemote": false,
   "playerStepMs": 300,
   "idleTimeoutSec": 120,

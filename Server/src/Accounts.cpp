@@ -1,7 +1,5 @@
 #include "Accounts.h"
 
-#include <sodium.h>
-
 #include <algorithm>
 #include <fstream>
 #include <optional>
@@ -12,34 +10,19 @@
 
 namespace g2d {
 
-bool AccountStore::initCrypto() {
-    return sodium_init() >= 0;
+std::string AccountStore::normalizeLogin(std::string login) {
+    std::transform(login.begin(), login.end(), login.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+    return login;
 }
 
-std::string AccountStore::hashPassword(const std::string& password) {
-    char out[crypto_pwhash_STRBYTES];
-    if (crypto_pwhash_str(out, password.data(), password.size(), crypto_pwhash_OPSLIMIT_INTERACTIVE, crypto_pwhash_MEMLIMIT_INTERACTIVE) !=
-        0) {
-        return {};
-    }
-    return out;
-}
-
-std::string AccountStore::normalizeEmail(std::string email) {
-    std::transform(email.begin(), email.end(), email.begin(), [](unsigned char c) { return char(std::tolower(c)); });
-    return email;
-}
-
-bool AccountStore::isValidEmail(const std::string& email) {
-    if (email.size() < 3 || email.size() > 254) {
+// Any login is allowed except what would break the accounts file or the log: "|" (field separator),
+// control characters and surrounding spaces. Max 254 bytes (protocol limit).
+bool AccountStore::isValidLogin(const std::string& login) {
+    if (login.empty() || login.size() > 254 || login.front() == ' ' || login.back() == ' ') {
         return false;
     }
-    const auto at = email.find('@');
-    if (at == std::string::npos || at == 0 || at != email.rfind('@') || at + 1 >= email.size()) {
-        return false;
-    }
-    for (unsigned char c : email) {
-        if (c <= 32 || c >= 127 || c == '|') {
+    for (unsigned char c : login) {
+        if (c < 32 || c == 127 || c == '|') {
             return false;
         }
     }
@@ -66,14 +49,14 @@ static std::string trim(const std::string& s) {
     return s.substr(b, s.find_last_not_of(" \t\r\n") - b + 1);
 }
 
-AccountStore::LoadResult AccountStore::load(const std::filesystem::path& file, bool allowPlain) {
+AccountStore::LoadResult AccountStore::load(const std::filesystem::path& file) {
     std::ifstream in(file, std::ios::binary);
     if (!in) {
         return {false, "accounts file not found: " + file.string(), {}};
     }
     std::stringstream ss;
     ss << in.rdbuf();
-    return parse(ss.str(), allowPlain);
+    return parse(ss.str());
 }
 
 namespace {
@@ -87,30 +70,20 @@ std::vector<std::string> splitFields(const std::string& line) {
     return fields;
 }
 
-// Accepts $argon2id$ hashes, and "plain:" passwords only in dev mode.
-std::optional<std::string> passwordProblem(const std::string& hash, bool allowPlain) {
-    const bool isArgon = hash.rfind("$argon2id$", 0) == 0;
-    const bool isPlain = hash.rfind("plain:", 0) == 0;
-    if (isArgon || (isPlain && allowPlain)) {
-        return std::nullopt;
-    }
-    return isPlain ? "plain-text password rejected (allowPlainPasswords is off)" : "password must be an $argon2id$ hash";
-}
-
-// Parses email|passwordHash|characterName[|outfit]; returns a problem description on failure.
-std::optional<std::string> parseAccount(const std::vector<std::string>& f, bool allowPlain, Account& a) {
+// Parses login|password|characterName[|outfit]; returns a problem description on failure.
+std::optional<std::string> parseAccount(const std::vector<std::string>& f, Account& a) {
     if (f.size() < 3 || f.size() > 4) {
-        return "expected email|passwordHash|characterName[|outfit]";
+        return "expected login|password|characterName[|outfit]";
     }
-    a = Account{AccountStore::normalizeEmail(f[0]), f[1], f[2], 0};
-    if (!AccountStore::isValidEmail(a.email)) {
-        return "invalid email";
+    a = Account{AccountStore::normalizeLogin(f[0]), f[1], f[2], 0};
+    if (!AccountStore::isValidLogin(a.login)) {
+        return "invalid login";
     }
     if (!AccountStore::isValidCharacterName(a.characterName)) {
         return "invalid character name";
     }
-    if (auto problem = passwordProblem(a.passwordHash, allowPlain)) {
-        return problem;
+    if (a.password.empty()) {
+        return "empty password";
     }
     if (f.size() == 4) {
         try {
@@ -124,10 +97,9 @@ std::optional<std::string> parseAccount(const std::vector<std::string>& f, bool 
 
 }  // namespace
 
-AccountStore::LoadResult AccountStore::parse(const std::string& text, bool allowPlain) {
+AccountStore::LoadResult AccountStore::parse(const std::string& text) {
     LoadResult r;
     accounts_.clear();
-    allowPlain_ = allowPlain;
     std::istringstream in(text);
     std::string line;
     int lineNo = 0;
@@ -139,9 +111,9 @@ AccountStore::LoadResult AccountStore::parse(const std::string& text, bool allow
             continue;
         }
         Account a;
-        auto problem = parseAccount(splitFields(line), allowPlain, a);
-        if (!problem && accounts_.count(a.email)) {
-            problem = "duplicate email";
+        auto problem = parseAccount(splitFields(line), a);
+        if (!problem && accounts_.count(a.login)) {
+            problem = "duplicate login";
         }
         if (!problem && names.count(a.characterName)) {
             problem = "duplicate character name";
@@ -151,38 +123,18 @@ AccountStore::LoadResult AccountStore::parse(const std::string& text, bool allow
             continue;
         }
         names.insert(a.characterName);
-        accounts_[a.email] = std::move(a);
-    }
-    if (dummyHash_.empty()) {
-        dummyHash_ = hashPassword("dummy-password-for-timing");
+        accounts_[a.login] = std::move(a);
     }
     r.ok = true;
     return r;
 }
 
-std::optional<Account> AccountStore::authenticate(const std::string& emailIn, const std::string& password) const {
-    const std::string email = normalizeEmail(emailIn);
-    auto it = accounts_.find(email);
-    if (it == accounts_.end()) {
-        // constant-ish time: verify against a dummy hash
-        (void)crypto_pwhash_str_verify(dummyHash_.c_str(), password.data(), password.size());
+std::optional<Account> AccountStore::authenticate(const std::string& login, const std::string& password) const {
+    auto it = accounts_.find(normalizeLogin(login));
+    if (it == accounts_.end() || it->second.password != password) {
         return std::nullopt;
     }
-    const Account& a = it->second;
-    if (a.passwordHash.rfind("plain:", 0) == 0) {
-        if (!allowPlain_) {
-            return std::nullopt;
-        }
-        const std::string expected = a.passwordHash.substr(6);
-        if (expected.size() == password.size() && sodium_memcmp(expected.data(), password.data(), password.size()) == 0) {
-            return a;
-        }
-        return std::nullopt;
-    }
-    if (crypto_pwhash_str_verify(a.passwordHash.c_str(), password.data(), password.size()) == 0) {
-        return a;
-    }
-    return std::nullopt;
+    return it->second;
 }
 
 }  // namespace g2d

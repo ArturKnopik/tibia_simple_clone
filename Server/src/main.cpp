@@ -24,34 +24,14 @@ struct CommandLine {
 
 void usage() {
     std::cout << "Game2D Server\n"
-                 "  --config <file>          server config (default Server/config/server.json)\n"
-                 "  --port <n>               override port\n"
-                 "  --hash-password [pw]     print an Argon2id hash for accounts.txt (reads stdin if pw omitted)\n";
+                 "  --config <file>          server config (default Server/config/server.json or config/server.json)\n"
+                 "  --port <n>               override port\n";
 }
 
-// --hash-password [pw]: prints the hash and returns the process exit code.
-int hashPassword(int argc, char** argv, int& i) {
-    std::string pw;
-    if (i + 1 < argc) {
-        pw = argv[++i];
-    } else {
-        std::getline(std::cin, pw);
-    }
-    if (pw.empty()) {
-        std::cerr << "empty password\n";
-        return 1;
-    }
-    std::cout << AccountStore::hashPassword(pw) << "\n";
-    return 0;
-}
-
-// Returns an exit code when the program should stop right away (help, errors, --hash-password).
+// Returns an exit code when the program should stop right away (help, errors).
 std::optional<int> parseArgs(int argc, char** argv, CommandLine& cmd) {
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
-        if (a == "--hash-password") {
-            return hashPassword(argc, argv, i);
-        }
         if (a == "--config" && i + 1 < argc) {
             cmd.configFile = argv[++i];
         } else if (a == "--port" && i + 1 < argc) {
@@ -74,14 +54,11 @@ bool loadConfig(const CommandLine& cmd, ServerConfig& config) {
         config.port = uint16_t(cmd.portOverride);
     }
     log::info("Data root: {}", config.root.string());
-    if (config.allowPlainPasswords) {
-        log::warn("DEV MODE: plain-text passwords in accounts.txt are accepted");
-    }
     return true;
 }
 
 bool loadAccounts(const ServerConfig& config, AccountStore& accounts) {
-    const auto res = accounts.load(config.resolve(config.accountsFile), config.allowPlainPasswords);
+    const auto res = accounts.load(config.resolve(config.accountsFile));
     for (const auto& w : res.warnings) {
         log::warn("accounts.txt {}", w);
     }
@@ -144,13 +121,13 @@ void startConsole(asio::io_context& io, Game& game, std::function<void()> stopAl
 }  // namespace
 
 int main(int argc, char** argv) {
-    if (!AccountStore::initCrypto()) {
-        log::error("libsodium init failed");
-        return 1;
-    }
     ServerConfig config;
     config.root = findDataRoot(argv[0]);
+    // Source tree keeps the config in Server/config/, a deployed server next to the executable in config/.
     CommandLine cmd{config.root / "Server" / "config" / "server.json"};
+    if (!std::filesystem::exists(cmd.configFile)) {
+        cmd.configFile = config.root / "config" / "server.json";
+    }
     if (const auto exitCode = parseArgs(argc, argv, cmd)) {
         return *exitCode;
     }

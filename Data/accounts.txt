@@ -1,8 +1,5 @@
-# email|passwordHash|characterName[|outfit]
-# Passwords are stored as Argon2id hashes. Generate one with:  Server.exe --hash-password <password>
-# Dev-only alternative (requires "allowPlainPasswords": true in server.json):  user@x.com|plain:secret|Name
-# Test accounts: test@example.com / TestPassword123, player2@example.com / AnotherPassword456,
-#                player3@example.com / ThirdPassword789
-test@example.com|$argon2id$v=19$m=65536,t=2,p=1$ClCx33KHFFl5FxrUe1lajw$1vQYDuYYjXIg0W/4aS7jLxiufEhKx3QO1NhHJC97cQQ|Knight|0
-player2@example.com|$argon2id$v=19$m=65536,t=2,p=1$c9TlMEYmPq6Q8ZkKa6qwAg$fMkUNbdUiXUc4w/Y5fygaHQeYkbg8Wty7X4QVYe7A7Q|Mage|1
-player3@example.com|$argon2id$v=19$m=65536,t=2,p=1$qdoY6h3lBqxLsg6Q9A5P3w$8cf7rEpqhPGSBdP7nf0qRzm09BJtaUTNJZqq+DTgHmc|Ranger|3
+# login|password|characterName[|outfit]   (login: any text without "|", case-insensitive)
+# Passwords are stored and compared as plain text.
+a|a|Knight|0
+b|b|Mage|1
+player3@example.com|ThirdPassword789|Ranger|3

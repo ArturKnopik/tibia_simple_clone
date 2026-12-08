@@ -19,7 +19,7 @@ const sf::Color SERVER_COLOR(120, 120, 120);
 LoginForm::LoginForm() : gui::Window("Login") {
     setDraggable(false);
     setSize({WIDTH, HEIGHT});
-    email_ = &addField("Email", 28.f);
+    loginBox_ = &addField("Login", 28.f);
     password_ = &addField("Password", 84.f);
     password_->setPassword(true);
     login_ = &add<gui::Button>("Log in", [this] {
@@ -58,7 +58,7 @@ void LoginForm::addHint() {
 }
 
 void LoginForm::setEditable(bool editable) {
-    email_->setEnabled(editable);
+    loginBox_->setEnabled(editable);
     password_->setEnabled(editable);
     login_->setEnabled(editable);
 }
@@ -100,14 +100,14 @@ gui::Label& LoginScreen::addFooter(float offsetY, unsigned textSize, sf::Color c
     return label;
 }
 
-void LoginScreen::setCredentials(const std::string& email, const std::string& password) {
-    form_->email().setText(email);
+void LoginScreen::setCredentials(const std::string& login, const std::string& password) {
+    form_->loginBox().setText(login);
     form_->password().setText(password);
 }
 
 void LoginScreen::focusInput() {
-    if (form_->email().text().empty()) {
-        form_->email().focus();
+    if (form_->loginBox().text().empty()) {
+        form_->loginBox().focus();
     } else {
         form_->password().focus();
     }

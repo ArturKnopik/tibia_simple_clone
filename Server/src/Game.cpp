@@ -194,11 +194,11 @@ void Game::thinkNpcs(TimePoint t) {
 
 // ---------------------------------------------------------------- accounts / login
 
-bool Game::claimAccount(const std::string& email) {
-    return onlineAccounts_.insert(email).second;
+bool Game::claimAccount(const std::string& login) {
+    return onlineAccounts_.insert(login).second;
 }
-void Game::releaseAccount(const std::string& email) {
-    onlineAccounts_.erase(email);
+void Game::releaseAccount(const std::string& login) {
+    onlineAccounts_.erase(login);
 }
 
 bool Game::loadPlayer(Player& p, std::string& mapId) {
@@ -291,7 +291,7 @@ std::unique_ptr<Player> Game::createPlayer(std::shared_ptr<ClientSink> sink, con
     p->info.outfit = account.outfit;
     p->info.stepMs = static_cast<uint16_t>(config_.playerStepMs);
     p->sink = std::move(sink);
-    p->accountEmail = account.email;
+    p->accountLogin = account.login;
     return p;
 }
 

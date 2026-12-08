@@ -49,7 +49,8 @@ InfoBar::InfoBar() {
 
 StatusWindow::StatusWindow() : gui::Window("Status") {
     setSize({WIDTH, 100.f});
-    setAnchor(gui::Anchor::TopRight, {-10.f, 10.f});
+    setDraggable(false);  // docked in the side panel
+    setAnchor(gui::Anchor::TopRight, {-SidePanel::MARGIN, SidePanel::MARGIN});
     health_ = &addBar(sf::Color(190, 30, 30), CONTENT_TOP + 2.f, 18.f);
     experience_ = &addBar(sf::Color(60, 130, 240), CONTENT_TOP + 26.f, 10.f);
     level_ = &add<gui::Label>("", gui::Align::Center);
@@ -124,7 +125,8 @@ void ChatWindow::sync(const ClientWorld& world) {
 
 MenuWindow::MenuWindow() : gui::Window("Menu") {
     setSize({WIDTH, CONTENT_TOP + 2.f * (BUTTON_H + 4.f) + 4.f});
-    setAnchor(gui::Anchor::BottomRight, {-10.f, -10.f});
+    setDraggable(false);  // docked in the side panel
+    setAnchor(gui::Anchor::BottomRight, {-SidePanel::MARGIN, -SidePanel::MARGIN});
     addButton("Settings (F10)", onSettings, CONTENT_TOP);
     addButton("Logout", onLogout, CONTENT_TOP + BUTTON_H + 4.f);
 }
@@ -138,6 +140,17 @@ void MenuWindow::addButton(const char* text, std::function<void()>& action, floa
     });
     button.setPosition({8.f, y});
     button.setSize({WIDTH - 16.f, BUTTON_H});
+}
+
+// ------------------------------------------------------------------ SidePanel
+
+SidePanel::SidePanel() : gui::Panel(gui::PanelStyle::Raised) {
+    setSize({WIDTH, 0.f});
+    setAnchor(gui::Anchor::TopRight);
+}
+
+void SidePanel::onLayout(sf::Vector2f parentSize) {
+    setSize({WIDTH, parentSize.y});
 }
 
 }  // namespace g2d::ui

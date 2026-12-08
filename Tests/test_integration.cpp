@@ -57,10 +57,10 @@ struct TestClient {
             });
     }
     void send(NetworkMessage&& m) { conn->send(std::move(m.data())); }
-    void login(const std::string& email, const std::string& pw) {
+    void login(const std::string& name, const std::string& pw) {
         auto w = message(ClientOp::LoginRequest);
         w.add<uint16_t>(PROTOCOL_VERSION);
-        w.addString(email);
+        w.addString(name);
         w.addString(pw);
         send(std::move(w));
     }
@@ -113,7 +113,6 @@ struct TestClient {
 class World : public ::testing::Test {
 protected:
     void SetUp() override {
-        ASSERT_TRUE(AccountStore::initCrypto());
         config.root = findDataRoot();
         config.port = 0;
         config.playerStepMs = 60;
@@ -121,8 +120,13 @@ protected:
         playersDir = std::filesystem::temp_directory_path() / "g2d_test_players";
         std::filesystem::remove_all(playersDir);
         config.playersDir = playersDir.string();
-        auto res = accounts.load(config.resolve(config.accountsFile), false);
+        // own accounts, independent of Data/accounts.txt (which is meant to be edited by hand)
+        auto res = accounts.parse(
+            "test@example.com|TestPassword123|Knight|0\n"
+            "player2@example.com|AnotherPassword456|Mage|1\n"
+            "player3@example.com|ThirdPassword789|Ranger|3\n");
         ASSERT_TRUE(res.ok) << res.error;
+        ASSERT_TRUE(res.warnings.empty());
         game = std::make_unique<Game>(io, config);
         std::string err;
         ASSERT_TRUE(game->init(err)) << err;
@@ -156,10 +160,10 @@ protected:
         return true;
     }
 
-    std::unique_ptr<TestClient> enter(const std::string& email, const std::string& pw) {
+    std::unique_ptr<TestClient> enter(const std::string& name, const std::string& pw) {
         auto c = std::make_unique<TestClient>(io, game->items());
         c->connect(server->port());
-        c->login(email, pw);
+        c->login(name, pw);
         EXPECT_TRUE(pump([&] { return c->loginOk || c->loginFailed; }));
         if (!c->loginOk) {
             return c;
@@ -247,9 +251,9 @@ protected:
 TEST_F(World, LoginRejectsBadCredentialsAndDuplicates) {
     auto bad = enter("test@example.com", "WrongPassword");
     EXPECT_TRUE(bad->loginFailed);
-    EXPECT_EQ(bad->lastError, "Invalid email or password.");
+    EXPECT_EQ(bad->lastError, "Invalid login or password.");
     auto bad2 = enter("nobody@example.com", "TestPassword123");
-    EXPECT_EQ(bad2->lastError, "Invalid email or password.");  // same message: does not reveal which part was wrong
+    EXPECT_EQ(bad2->lastError, "Invalid login or password.");  // same message: does not reveal which part was wrong
 
     auto a = enter("test@example.com", "TestPassword123");
     ASSERT_TRUE(a->inWorld);

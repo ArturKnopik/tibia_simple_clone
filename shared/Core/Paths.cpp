@@ -4,7 +4,9 @@ namespace g2d {
 
 static bool isRoot(const std::filesystem::path& p) {
     std::error_code ec;
-    return std::filesystem::exists(p / "Data" / "items.json", ec) && std::filesystem::exists(p / "Maps", ec);
+    // Data/items.json is shared by every tool; Maps/ (server, editor) or Assets/ (client) completes it.
+    return std::filesystem::exists(p / "Data" / "items.json", ec) &&
+           (std::filesystem::exists(p / "Maps", ec) || std::filesystem::exists(p / "Assets", ec));
 }
 
 std::filesystem::path findDataRoot(const char* argv0) {

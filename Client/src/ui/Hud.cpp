@@ -6,9 +6,10 @@ Hud::Hud() {
     setFillParent(true);
     setMouseTransparent(true);
     info_ = &add<InfoBar>();
-    status_ = &add<StatusWindow>();
     chat_ = &add<ChatWindow>();
-    menu_ = &add<MenuWindow>();
+    panel_ = &add<SidePanel>();
+    status_ = &panel_->add<StatusWindow>();
+    menu_ = &panel_->add<MenuWindow>();
     settings_ = &add<SettingsWindow>();  // last: drawn above the other windows
 }
 

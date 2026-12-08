@@ -28,7 +28,6 @@ bool ServerConfig::load(const std::filesystem::path& file, std::string& error) {
         monstersFile = j.value("monstersFile", monstersFile);
         spawnsFile = j.value("spawnsFile", spawnsFile);
         spawnMonsters = j.value("spawnMonsters", spawnMonsters);
-        allowPlainPasswords = j.value("allowPlainPasswords", allowPlainPasswords);
         allowInsecureRemote = j.value("allowInsecureRemote", allowInsecureRemote);
         playerStepMs = std::clamp(j.value("playerStepMs", playerStepMs), 50, 2000);
         idleTimeoutSec = std::max(5, j.value("idleTimeoutSec", idleTimeoutSec));

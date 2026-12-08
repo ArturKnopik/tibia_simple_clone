@@ -1,0 +1,20 @@
+{
+ "items": [
+  {"id":20,"name":"stone wall","kind":"bottom","sheet":"terrain","sprite":20,"width":2,"height":2,"blocking":true},
+  {"id":21,"name":"brick wall","kind":"bottom","sheet":"terrain","sprite":22,"width":2,"height":2,"blocking":true},
+  {"id":22,"name":"tree","kind":"bottom","sheet":"terrain","sprite":0,"width":2,"height":2,"blocking":true},
+  {"id":23,"name":"rock","kind":"bottom","sheet":"terrain","sprite":24,"width":2,"height":2,"blocking":true},
+  {"id":24,"name":"bush","kind":"bottom","sheet":"terrain","sprite":26,"width":2,"height":2,"blocking":true},
+  {"id":25,"name":"stairs down","kind":"bottom","sheet":"terrain","sprite":15},
+  {"id":26,"name":"stairs up","kind":"bottom","sheet":"terrain","sprite":28,"width":2,"height":2},
+  {"id":27,"name":"ladder","kind":"bottom","sheet":"terrain","sprite":30,"width":2,"height":2},
+  {"id":28,"name":"hole","kind":"bottom","sheet":"terrain","sprite":32},
+  {"id":29,"name":"teleport","kind":"bottom","sheet":"terrain","sprite":48,"frames":4,"frameMs":150},
+  {"id":30,"name":"map portal","kind":"bottom","sheet":"terrain","sprite":33,"frames":2,"frameMs":300},
+  {"id":31,"name":"fence","kind":"bottom","sheet":"terrain","sprite":52,"width":2,"height":2,"blocking":true},
+  {"id":32,"name":"cave wall","kind":"bottom","sheet":"terrain","sprite":54,"width":2,"height":2,"blocking":true},
+  {"id":33,"name":"sign","kind":"bottom","sheet":"terrain","sprite":56,"width":2,"height":2,"blocking":true},
+  {"id":34,"name":"table","kind":"bottom","sheet":"terrain","sprite":58,"width":2,"height":2,"blocking":true,"elevation":8},
+  {"id":35,"name":"pine tree","kind":"bottom","sheet":"terrain","sprite":2,"width":2,"height":2,"blocking":true}
+ ]
+}

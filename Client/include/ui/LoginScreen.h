@@ -6,7 +6,7 @@
 
 namespace g2d::ui {
 
-// The "Login" window: email and password fields and the login button.
+// The "Login" window: login and password fields and the login button.
 class LoginForm : public gui::Window {
 public:
     static constexpr float WIDTH = 380.f;
@@ -14,7 +14,7 @@ public:
 
     LoginForm();
     std::function<void()> onSubmit;  // Enter in a field or the button
-    gui::TextBox& email() { return *email_; }
+    gui::TextBox& loginBox() { return *loginBox_; }
     gui::TextBox& password() { return *password_; }
     void setEditable(bool editable);
 
@@ -22,7 +22,7 @@ private:
     gui::TextBox& addField(const char* label, float y);
     void addHint();
 
-    gui::TextBox* email_ = nullptr;
+    gui::TextBox* loginBox_ = nullptr;
     gui::TextBox* password_ = nullptr;
     gui::Button* login_ = nullptr;
 };
@@ -32,8 +32,8 @@ class LoginScreen : public gui::Widget {
 public:
     LoginScreen();
     std::function<void()> onLogin;
-    void setCredentials(const std::string& email, const std::string& password);
-    std::string email() const { return form_->email().text(); }
+    void setCredentials(const std::string& login, const std::string& password);
+    std::string loginName() const { return form_->loginBox().text(); }
     std::string password() const { return form_->password().text(); }
     void setStatus(const std::string& text) { status_->setText(text); }
     void setServer(const std::string& text) { server_->setText(text); }

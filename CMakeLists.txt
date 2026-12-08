@@ -24,6 +24,26 @@ find_package(Threads REQUIRED)
 
 add_compile_definitions(GAME2D_ROOT="${CMAKE_SOURCE_DIR}")
 
+set_property(GLOBAL PROPERTY USE_FOLDERS ON)
+
+# Adds the headers matching the given globs (relative to the current source dir) to a target, so they
+# show up in IDE projects (Visual Studio), and groups all of the target's files by folder.
+function(game2d_add_headers target)
+  file(GLOB_RECURSE _headers CONFIGURE_DEPENDS RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} ${ARGN})
+  list(TRANSFORM _headers PREPEND ${CMAKE_CURRENT_SOURCE_DIR}/)
+  target_sources(${target} PRIVATE ${_headers})
+  get_target_property(_srcs ${target} SOURCES)
+  set(_local "")
+  foreach(_s IN LISTS _srcs)
+    cmake_path(ABSOLUTE_PATH _s BASE_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} NORMALIZE OUTPUT_VARIABLE _abs)
+    cmake_path(IS_PREFIX CMAKE_CURRENT_SOURCE_DIR "${_abs}" NORMALIZE _inside)
+    if(_inside)
+      list(APPEND _local "${_abs}")
+    endif()
+  endforeach()
+  source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES ${_local})
+endfunction()
+
 if(GAME2D_BUILD_CLIENT OR GAME2D_BUILD_EDITOR)
   find_package(SFML 3 CONFIG REQUIRED COMPONENTS Graphics Window System)
 endif()
