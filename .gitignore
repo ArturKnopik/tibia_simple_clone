@@ -1,0 +1,68 @@
+# ---- build output
+/build/
+/vstudio/
+/build-*/
+/out/
+/install/
+CMakeUserPresets.json
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+CTestTestfile.cmake
+Testing/
+compile_commands.json
+
+# ---- vcpkg (manifest mode)
+vcpkg_installed/
+/vcpkg/
+/vcpkg-bincache/
+
+# ---- IDEs / editors
+.vs/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+.idea/
+*.user
+*.suo
+*.sln.docstates
+*.VC.db
+*.VC.opendb
+*.swp
+*~
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ---- compiled / binary artefacts
+*.obj
+*.o
+*.pdb
+*.ilk
+*.exp
+*.lib
+*.a
+*.dll
+*.exe
+*.so
+*.dylib
+
+# ---- Python tools
+__pycache__/
+*.pyc
+.venv/
+
+# ---- runtime data (created by the server/client on this machine)
+/Data/players/
+/Data/client_settings.json
+imgui.ini
+*.log
+/screenshots/
+/*.png
+
+# ---- secrets (never commit)
+.env
+*.pem
+*.key
+*.crt
+*.pfx

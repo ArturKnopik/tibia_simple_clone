@@ -1,0 +1,10 @@
+{
+ "monsters": [
+  {"name": "Rat", "outfit": 4, "health": 20, "stepMs": 700, "minDamage": 1, "maxDamage": 6, "attackMs": 2000, "armor": 0, "experience": 8, "viewRange": 5, "corpse": 90},
+  {"name": "Wolf", "outfit": 5, "health": 45, "stepMs": 450, "minDamage": 3, "maxDamage": 12, "attackMs": 1800, "armor": 1, "experience": 25, "viewRange": 6, "corpse": 91},
+  {"name": "Goblin", "outfit": 6, "health": 60, "stepMs": 600, "minDamage": 4, "maxDamage": 14, "attackMs": 2000, "armor": 2, "experience": 35, "viewRange": 6, "corpse": 92},
+  {"name": "Skeleton", "outfit": 7, "health": 80, "stepMs": 650, "minDamage": 5, "maxDamage": 16, "attackMs": 2000, "armor": 3, "experience": 50, "viewRange": 6, "corpse": 93},
+  {"name": "Cave Spider", "outfit": 8, "health": 35, "stepMs": 550, "minDamage": 3, "maxDamage": 10, "attackMs": 2200, "range": 3, "armor": 1, "experience": 30, "viewRange": 6, "corpse": 94},
+  {"name": "Stray Dog", "outfit": 5, "health": 30, "stepMs": 400, "minDamage": 1, "maxDamage": 3, "attackMs": 2000, "armor": 0, "experience": 10, "viewRange": 4, "corpse": 91, "passive": true}
+ ]
+}
