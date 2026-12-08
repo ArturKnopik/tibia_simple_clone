@@ -46,9 +46,9 @@ TEST(Accounts, LoginRules) {
     EXPECT_TRUE(AccountStore::isValidLogin("user@example.com"));
     EXPECT_TRUE(AccountStore::isValidLogin("with space"));
     EXPECT_FALSE(AccountStore::isValidLogin(""));
-    EXPECT_FALSE(AccountStore::isValidLogin("pipe|name"));    // field separator of accounts.txt
-    EXPECT_FALSE(AccountStore::isValidLogin("tab\tname"));    // control character
-    EXPECT_FALSE(AccountStore::isValidLogin(" padded"));      // surrounding spaces
+    EXPECT_FALSE(AccountStore::isValidLogin("pipe|name"));  // field separator of accounts.txt
+    EXPECT_FALSE(AccountStore::isValidLogin("tab\tname"));  // control character
+    EXPECT_FALSE(AccountStore::isValidLogin(" padded"));    // surrounding spaces
     EXPECT_FALSE(AccountStore::isValidLogin(std::string(255, 'x')));
 }
 

@@ -67,7 +67,9 @@ TEST(JsonManifest, RejectsMissingDuplicateAndEscapingFiles) {
 TEST(JsonManifest, ItemTypesComeFromSubFilesAndSaveBackToThem) {
     TempDir t;
     const auto main = t.write("items.json", std::string("{") + kSheets + R"(, "files": ["items/ground.json", "items/tree.json"]})");
-    t.write("items/ground.json", R"({"items": [{"id": 1, "name": "grass", "kind": "ground", "sheet": "t"}, {"id": 2, "name": "sand", "kind": "ground", "sheet": "t"}]})");
+    t.write(
+        "items/ground.json",
+        R"({"items": [{"id": 1, "name": "grass", "kind": "ground", "sheet": "t"}, {"id": 2, "name": "sand", "kind": "ground", "sheet": "t"}]})");
     t.write("items/tree.json", R"({"id": 5, "name": "tree", "kind": "bottom", "sheet": "t", "blocking": true})");
     ItemTypes types;
     std::string err;

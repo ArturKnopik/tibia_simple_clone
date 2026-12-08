@@ -142,8 +142,7 @@ sf::FloatRect GameClient::computeGameFrame() const {
     const sf::FloatRect area = gameArea();
     const float zoom = fitZoom();
     const sf::Vector2f size(std::round(VISIBLE_W * T * zoom), std::round(VISIBLE_H * T * zoom));
-    return {{area.position.x + std::round((area.size.x - size.x) / 2.f), area.position.y + std::round((area.size.y - size.y) / 2.f)},
-            size};
+    return {{area.position.x + std::round((area.size.x - size.x) / 2.f), area.position.y + std::round((area.size.y - size.y) / 2.f)}, size};
 }
 
 bool GameClient::inGameFrame(sf::Vector2i pixel) const {
