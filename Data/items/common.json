@@ -1,0 +1,8 @@
+{
+ "items": [
+  {"id":60,"name":"barrel","kind":"common","sheet":"terrain","sprite":64,"width":2,"height":2,"blocking":true,"movable":true},
+  {"id":61,"name":"chest","kind":"common","sheet":"terrain","sprite":66,"width":2,"height":2,"blocking":true},
+  {"id":62,"name":"torch","kind":"common","sheet":"terrain","sprite":84,"frames":3,"frameMs":160,"width":2,"height":2,"movable":true},
+  {"id":63,"name":"mug","kind":"common","sheet":"terrain","sprite":76,"movable":true,"stackable":true}
+ ]
+}

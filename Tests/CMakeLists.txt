@@ -8,6 +8,7 @@ add_executable(Tests
   crash_handler.cpp
   test_editor.cpp
   test_client_settings.cpp
+  test_json_manifest.cpp
 )
 if(TARGET game_gui)
   target_sources(Tests PRIVATE test_gui.cpp)

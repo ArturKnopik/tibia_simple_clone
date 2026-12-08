@@ -9,6 +9,7 @@
 #include <cmath>
 
 #include "GameClient.h"
+#include "ui/HudWindows.h"
 
 namespace g2d {
 
@@ -121,11 +122,50 @@ GameClient::FrameContext GameClient::makeFrameContext() const {
     return f;
 }
 
-// The whole visible area (VISIBLE_W x VISIBLE_H tiles) fits into the window; larger windows show bigger tiles,
-// not more of the map (the server only sends that area).
+// Window area left of the side panel (whose width follows the HUD scale), in pixels.
+sf::FloatRect GameClient::gameArea() const {
+    const sf::Vector2f screen(window_.getSize());
+    const float panel = std::round(ui::SidePanel::WIDTH * gui_.scale());
+    return {{0.f, 0.f}, {std::max(1.f, screen.x - panel), screen.y}};
+}
+
+// The whole visible area (VISIBLE_W x VISIBLE_H tiles) fits into the game area; larger windows show bigger
+// tiles, not more of the map (the server only sends that area).
 float GameClient::fitZoom() const {
-    const sf::Vector2f size(window_.getSize());
+    const sf::Vector2f size = gameArea().size;
     return std::max(0.25f, std::min(size.x / (VISIBLE_W * T), size.y / (VISIBLE_H * T)));
+}
+
+// The game frame: the largest VISIBLE_W:VISIBLE_H rectangle that fits the game area, centred in it, in whole
+// pixels. Only this part shows the map (like the game window of classic 2D MMOs); the rest stays covered.
+sf::FloatRect GameClient::computeGameFrame() const {
+    const sf::FloatRect area = gameArea();
+    const float zoom = fitZoom();
+    const sf::Vector2f size(std::round(VISIBLE_W * T * zoom), std::round(VISIBLE_H * T * zoom));
+    return {{area.position.x + std::round((area.size.x - size.x) / 2.f), area.position.y + std::round((area.size.y - size.y) / 2.f)},
+            size};
+}
+
+bool GameClient::inGameFrame(sf::Vector2i pixel) const {
+    return gameFrame_.contains(sf::Vector2f(pixel));
+}
+
+// Window-pixel coordinates, but clipped to the game frame (overlays such as names stay inside it).
+sf::View GameClient::frameScreenView() const {
+    const sf::Vector2f screen(window_.getSize());
+    sf::View v(gameFrame_);
+    v.setViewport({{gameFrame_.position.x / screen.x, gameFrame_.position.y / screen.y},
+                   {gameFrame_.size.x / screen.x, gameFrame_.size.y / screen.y}});
+    return v;
+}
+
+void GameClient::drawGameFrameBorder() {
+    sf::RectangleShape border(gameFrame_.size);
+    border.setPosition(gameFrame_.position);
+    border.setFillColor(sf::Color::Transparent);
+    border.setOutlineColor(sf::Color(70, 64, 54));
+    border.setOutlineThickness(1.f);  // drawn outside the frame, over the covered area
+    window_.draw(border);
 }
 
 void GameClient::setupCamera(const FrameContext& f) {
@@ -133,7 +173,15 @@ void GameClient::setupCamera(const FrameContext& f) {
     const Position center = world_->center;
     const sf::Vector2f cam = self ? creatureDrawPos(*self, f.now) - f.viewerOffset : sf::Vector2f(float(center.x), float(center.y));
     viewZoom_ = debugMode() && debug_.zoom > 0.f ? debug_.zoom : fitZoom();
-    worldView_ = sf::View((cam + sf::Vector2f(0.5f, 0.5f)) * T, sf::Vector2f(window_.getSize()) / viewZoom_);
+    gameFrame_ = computeGameFrame();
+    // Snap the view's top-left corner to a whole screen pixel: the map then never sits at a sub-pixel
+    // offset (no shimmering while walking, tile edges always land the same way).
+    const sf::Vector2f frame = gameFrame_.size;
+    const sf::Vector2f camPx = (cam + sf::Vector2f(0.5f, 0.5f)) * T;
+    const sf::Vector2f topLeft(std::round(camPx.x * viewZoom_ - frame.x / 2.f) / viewZoom_,
+                               std::round(camPx.y * viewZoom_ - frame.y / 2.f) / viewZoom_);
+    worldView_ = sf::View(topLeft + frame / (2.f * viewZoom_), frame / viewZoom_);
+    worldView_.setViewport(frameScreenView().getViewport());  // draws only inside the game frame
     window_.setView(worldView_);
 }
 
@@ -161,9 +209,11 @@ void GameClient::renderWorld() {
     if (debugMode() && debug_.collision) {
         drawCollisionOverlay();
     }
-    window_.setView(sf::View(sf::FloatRect({0.f, 0.f}, sf::Vector2f(window_.getSize()))));
+    window_.setView(frameScreenView());
     drawCreatureOverlays(f);
     drawAnimatedTexts(f);
+    window_.setView(sf::View(sf::FloatRect({0.f, 0.f}, sf::Vector2f(window_.getSize()))));
+    drawGameFrameBorder();
 }
 
 void GameClient::drawFloor(int z, const TileList& tiles, const FrameContext& f, RenderBatch& batch) {

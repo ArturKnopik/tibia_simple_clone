@@ -35,8 +35,8 @@ public:
     void shutdown();  // saves and disconnects all players
 
     // --- sessions / accounts
-    bool claimAccount(const std::string& email);
-    void releaseAccount(const std::string& email);
+    bool claimAccount(const std::string& login);
+    void releaseAccount(const std::string& login);
     Player* enterWorld(std::shared_ptr<ClientSink> sink, const Account& account, std::string& error);
     void leaveWorld(uint32_t playerId);
 

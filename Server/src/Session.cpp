@@ -49,7 +49,7 @@ void Session::onClose(const std::string& reason) {
     }
     playerId_ = 0;
     if (claimed_) {
-        game_.releaseAccount(account_.email);
+        game_.releaseAccount(account_.login);
     }
     claimed_ = false;
     state_ = State::Closed;
@@ -159,7 +159,7 @@ void Session::handleGameMessage(ClientOp op, NetworkMessage& r) {
 
 void Session::handleLogin(NetworkMessage& r) {
     const uint16_t version = r.get<uint16_t>();
-    std::string email = r.getString(254);
+    std::string login = r.getString(254);
     std::string password = r.getString(128);
     r.expectEnd();
     if (version != PROTOCOL_VERSION) {
@@ -172,15 +172,15 @@ void Session::handleLogin(NetworkMessage& r) {
         conn_->close("version mismatch");
         return;
     }
-    if (!AccountStore::isValidEmail(AccountStore::normalizeEmail(email)) || password.empty()) {
+    if (!AccountStore::isValidLogin(login) || password.empty()) {
         loginResult(std::nullopt);
         return;
     }
     state_ = State::Authenticating;
-    // Argon2id verification is deliberately slow: run it off the game thread.
+    // Account lookup runs off the game thread.
     auto self = shared_from_this();
-    asio::post(workers_, [self, email = std::move(email), password = std::move(password)]() mutable {
-        auto acc = self->accounts_.authenticate(email, password);
+    asio::post(workers_, [self, login = std::move(login), password = std::move(password)]() mutable {
+        auto acc = self->accounts_.authenticate(login, password);
         std::fill(password.begin(), password.end(), '\0');
         asio::post(self->conn_->executor(), [self, acc = std::move(acc)]() mutable { self->loginResult(std::move(acc)); });
     });
@@ -195,7 +195,7 @@ void Session::loginResult(std::optional<Account> account) {
         ++loginFailures_;
         log::info("Failed login attempt from {}", conn_->remoteAddress());
         w.addByte(0);
-        w.addString("Invalid email or password.");
+        w.addString("Invalid login or password.");
         w.addString("");
         w.add<uint32_t>(0);
         sendRaw(std::move(w.data()));
@@ -205,7 +205,7 @@ void Session::loginResult(std::optional<Account> account) {
         }
         return;
     }
-    if (!game_.claimAccount(account->email)) {
+    if (!game_.claimAccount(account->login)) {
         w.addByte(0);
         w.addString("This account is already logged in.");
         w.addString("");
@@ -217,7 +217,7 @@ void Session::loginResult(std::optional<Account> account) {
     claimed_ = true;
     account_ = std::move(*account);
     state_ = State::Authenticated;
-    log::info("Account login ok: {} -> character {}", account_.email, account_.characterName);
+    log::info("Account login ok: {} -> character {}", account_.login, account_.characterName);
     w.addByte(1);
     w.addString("");
     w.addString(account_.characterName);

@@ -48,7 +48,7 @@ void GameClient::buildUi() {
 }
 
 void GameClient::connectLogin() {
-    login_->setCredentials(opts_.email, opts_.password);
+    login_->setCredentials(opts_.login, opts_.password);
     login_->onLogin = [this] { startLogin(); };
     login_->focusInput();
 }
@@ -195,8 +195,9 @@ void GameClient::applyTheme() {
 // Item stack of the tile under the mouse, in render order.
 void GameClient::drawStackInspector() {
     window_.setView(sf::View(sf::FloatRect({0.f, 0.f}, sf::Vector2f(window_.getSize()))));
-    const sf::Vector2f wp = window_.mapPixelToCoords(sf::Mouse::getPosition(window_), worldView_);
-    if (wp.x < 0 || wp.y < 0) {
+    const sf::Vector2i mouse = sf::Mouse::getPosition(window_);
+    const sf::Vector2f wp = window_.mapPixelToCoords(mouse, worldView_);
+    if (!inGameFrame(mouse) || wp.x < 0 || wp.y < 0) {
         return;
     }
     const Position p{uint16_t(wp.x / TILE_PX), uint16_t(wp.y / TILE_PX), world_->center.z};

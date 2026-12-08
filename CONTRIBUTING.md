@@ -28,4 +28,4 @@ git config core.hooksPath .githooks   # pre-commit format check
 * Every new feature or fix comes with a test in `Tests/` when it can be tested headless.
 * Never log or send passwords; never commit real credentials, keys or `Data/players/`.
 * Network protocol changes: bump `PROTOCOL_VERSION`.
-* Generated files (`Data/items.json`, `Maps/*.json`, `Assets/**/*.png`) change only through `tools/gen_*.py`.
+* Generated files (`Data/items.json` + `Data/items/`, `Maps/*.json`, `Assets/**/*.png`) change only through `tools/gen_*.py`.

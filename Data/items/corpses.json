@@ -1,0 +1,10 @@
+{
+ "items": [
+  {"id":90,"name":"dead rat","kind":"common","sheet":"terrain","sprite":92},
+  {"id":91,"name":"dead wolf","kind":"common","sheet":"terrain","sprite":95},
+  {"id":92,"name":"dead goblin","kind":"common","sheet":"terrain","sprite":96},
+  {"id":93,"name":"pile of bones","kind":"common","sheet":"terrain","sprite":97},
+  {"id":94,"name":"dead spider","kind":"common","sheet":"terrain","sprite":98},
+  {"id":95,"name":"pool of blood","kind":"border","sheet":"terrain","sprite":99}
+ ]
+}

@@ -21,7 +21,7 @@ namespace g2d {
 struct ClientOptions {
     std::string host = "127.0.0.1";
     uint16_t port = 7171;
-    std::string email;
+    std::string login;
     std::string password;
     bool autoLogin = false;
     std::string screenshot;  // save a PNG ~2s after entering the world, then exit (automated checks)
@@ -121,6 +121,11 @@ private:
     void drawCreatureOverlays(const FrameContext& f);
     void drawCreatureOverlay(const ClientCreature& c, const FrameContext& f);
     float fitZoom() const;  // zoom that shows the whole visible area in the window
+    sf::FloatRect gameArea() const;
+    sf::FloatRect computeGameFrame() const;
+    bool inGameFrame(sf::Vector2i pixel) const;
+    sf::View frameScreenView() const;
+    void drawGameFrameBorder();
     void drawTargetFrame(sf::Vector2i corner);
     void drawHealthBar(sf::Vector2i top, float health);
     void drawAnimatedTexts(const FrameContext& f);
@@ -151,6 +156,7 @@ private:
     ClientOptions opts_;
     sf::RenderWindow window_;
     sf::View worldView_;
+    sf::FloatRect gameFrame_;  // window pixels showing the map: fixed VISIBLE_W:VISIBLE_H ratio, rest covered
     sf::Font font_;
     bool hasFont_ = false;
     ItemTypes types_;

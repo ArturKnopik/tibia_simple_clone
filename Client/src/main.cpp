@@ -6,14 +6,14 @@
 
 namespace {
 
-// Options with a value: --host --port --email --password --screenshot --script. Returns false when unknown.
+// Options with a value: --host --port --login (alias --email) --password --screenshot --script. Returns false when unknown.
 bool readValueOption(g2d::ClientOptions& o, const std::string& name, const char* value) {
     if (name == "--host") {
         o.host = value;
     } else if (name == "--port") {
         o.port = static_cast<uint16_t>(std::atoi(value));
-    } else if (name == "--email") {
-        o.email = value;
+    } else if (name == "--login" || name == "--email") {
+        o.login = value;
     } else if (name == "--password") {
         o.password = value;
     } else if (name == "--screenshot") {

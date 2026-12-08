@@ -17,7 +17,6 @@ struct ServerConfig {
     std::string monstersFile = "Data/monsters.json";
     std::string spawnsFile = "Data/spawns.json";
     bool spawnMonsters = true;
-    bool allowPlainPasswords = false;  // DEV ONLY: accept "plain:<password>" entries in accounts.txt
     bool allowInsecureRemote = false;  // accept non-loopback clients without TLS
     int playerStepMs = 300;
     int idleTimeoutSec = 120;

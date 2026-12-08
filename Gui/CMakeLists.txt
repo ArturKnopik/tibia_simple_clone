@@ -13,3 +13,4 @@ add_library(game_gui STATIC
 )
 target_include_directories(game_gui PUBLIC include)
 target_link_libraries(game_gui PUBLIC SFML::Graphics SFML::Window nlohmann_json::nlohmann_json)
+game2d_add_headers(game_gui include/*.h)

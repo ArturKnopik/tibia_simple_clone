@@ -1,0 +1,12 @@
+{
+ "items": [
+  {"id":1,"name":"grass","kind":"ground","sheet":"terrain","sprite":4},
+  {"id":2,"name":"lush grass","kind":"ground","sheet":"terrain","sprite":5},
+  {"id":3,"name":"dirt","kind":"ground","sheet":"terrain","sprite":6},
+  {"id":4,"name":"stone floor","kind":"ground","sheet":"terrain","sprite":7},
+  {"id":5,"name":"wooden floor","kind":"ground","sheet":"terrain","sprite":8},
+  {"id":6,"name":"sand","kind":"ground","sheet":"terrain","sprite":9},
+  {"id":7,"name":"water","kind":"ground","sheet":"terrain","sprite":10,"frames":4,"frameMs":350,"blocking":true},
+  {"id":8,"name":"cave floor","kind":"ground","sheet":"terrain","sprite":14}
+ ]
+}

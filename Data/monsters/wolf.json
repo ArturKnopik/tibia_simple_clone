@@ -1,0 +1,13 @@
+{
+  "name": "Wolf",
+  "outfit": 5,
+  "health": 45,
+  "stepMs": 450,
+  "minDamage": 3,
+  "maxDamage": 12,
+  "attackMs": 1800,
+  "armor": 1,
+  "experience": 25,
+  "viewRange": 6,
+  "corpse": 91
+}

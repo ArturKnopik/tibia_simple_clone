@@ -8,6 +8,7 @@
 #include "Game.h"
 #include "Map/Pathfinding.h"
 #include "Map/Viewport.h"
+#include "Serialization/JsonManifest.h"
 #include "ScriptEngine.h"
 
 namespace g2d {
@@ -89,28 +90,28 @@ bool Game::loadMonsters(std::string& error) {
     return true;
 }
 
+// Data/monsters.json lists the monster files ("files"); each describes one monster or a "monsters" array.
 bool Game::loadMonsterTypes(std::string& error) {
-    std::ifstream in(config_.resolve(config_.monstersFile));
-    if (!in) {
-        error = "cannot open " + config_.monstersFile;
+    std::vector<JsonDocument> docs;
+    if (!loadJsonManifest(config_.resolve(config_.monstersFile), docs, error)) {
         return false;
     }
-    const json j = json::parse(in, nullptr, false);
-    if (j.is_discarded() || !j.contains("monsters")) {
-        error = config_.monstersFile + ": invalid JSON";
-        return false;
-    }
-    try {
-        for (const auto& m : j.at("monsters")) {
-            MonsterType t = parseMonsterType(m);
-            if (t.corpse && !items_.get(t.corpse)) {
-                log::warn("monster {}: unknown corpse item {}", t.name, t.corpse);
+    for (const auto& doc : docs) {
+        try {
+            for (const json* m : jsonElements(doc, "monsters")) {
+                MonsterType t = parseMonsterType(*m);
+                if (t.corpse && !items_.get(t.corpse)) {
+                    log::warn("monster {}: unknown corpse item {}", t.name, t.corpse);
+                }
+                if (!monsterTypes_.emplace(lower(t.name), t).second) {
+                    error = doc.path.string() + ": duplicate monster " + t.name;
+                    return false;
+                }
             }
-            monsterTypes_[lower(t.name)] = t;
+        } catch (const std::exception& e) {
+            error = doc.path.string() + ": " + e.what();
+            return false;
         }
-    } catch (const std::exception& e) {
-        error = config_.monstersFile + ": " + e.what();
-        return false;
     }
     return true;
 }

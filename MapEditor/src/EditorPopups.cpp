@@ -2,6 +2,7 @@
 #include <imgui.h>
 
 #include <algorithm>
+#include <cctype>
 #include <format>
 
 #include "EditorApp.h"
@@ -177,6 +178,12 @@ void EditorApp::importTileset() {
 
 // One new item type per non-empty cell of the sheet; returns how many were created.
 int EditorApp::createTypesFromSheet(const std::string& sheetName, const sf::Image& img) {
+    std::string fileStem = sheetName;
+    for (char& ch : fileStem) {
+        if (!std::isalnum(static_cast<unsigned char>(ch)) && ch != '_' && ch != '-') {
+            ch = '_';
+        }
+    }
     int created = 0;
     for (int c = 0; c < atlas_.cellCount(sheetName); ++c) {
         if (!cellHasPixels(img, atlas_.cellRect(sheetName, c))) {
@@ -187,6 +194,7 @@ int EditorApp::createTypesFromSheet(const std::string& sheetName, const sf::Imag
         nt.name = sheetName + " " + std::to_string(c);
         nt.kind = ItemKind(importKind_);
         nt.sprite = {sheetName, c, 1, 250};
+        nt.file = "items/" + fileStem + ".json";  // one sub-file per imported tileset
         types_.add(nt);
         ++created;
     }

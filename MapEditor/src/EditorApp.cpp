@@ -48,7 +48,13 @@ bool EditorApp::init(const std::string& openFile) {
     if (!ImGui::SFML::Init(window_)) {
         return false;
     }
-    ImGui::GetIO().IniFilename = nullptr;
+    ImGuiIO& io = ImGui::GetIO();
+    io.IniFilename = nullptr;
+    // imgui-sfml built against imgui 1.92 ignores Init's loadDefaultFont, and its Update() asserts
+    // (debug builds) that a font exists - so add the default one ourselves.
+    if (io.Fonts->Fonts.Size == 0) {
+        io.Fonts->AddFontDefault();
+    }
     view_ = sf::View(sf::FloatRect({0, 0}, sf::Vector2f(window_.getSize())));
     if (!openFile.empty()) {
         openMap(openFile);

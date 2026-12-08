@@ -1,4 +1,4 @@
-"""Generates the game's pixel-art sprite sheets and Data/items.json (pure Python, no dependencies).
+"""Generates the game's pixel-art sprite sheets and the item types (Data/items.json + Data/items/*.json) (pure Python, no dependencies).
 Original art in a classic top-down 2D MMORPG style: 32x32 tiles, light from the top-left,
 dark outlines, dithered ground and tall objects (trees) spanning 2x2 tiles drawn up/left of their tile.
 Run: python tools/gen_assets.py  (from the project root)."""
@@ -720,7 +720,7 @@ def gen_terrain_and_items():
         for y in range(T):
             for x in range(T): out.p[y][x] = spr.p[y + T][x + T]
         return out
-    def item(iid, name, kind, sprites, frameMs=None, **kw):
+    def item(iid, name, kind, sprites, frameMs=None, file=None, **kw):
         frames = sprites if isinstance(sprites, list) else [sprites]
         big = any(needs_big(f) for f in frames)  # 64x64 canvas only when the object leaves its tile
         frames = frames if big else [crop(f) for f in frames]
@@ -730,7 +730,7 @@ def gen_terrain_and_items():
         if w > 1: d['width'] = w
         if h > 1: d['height'] = h
         d.update(kw)
-        items.append(d)
+        items.append((file or KIND_FILES[kind], d))
     # big sprites first so they get aligned room in the sheet
     item(22, 'tree', 'bottom', tree(1), blocking=True)
     item(35, 'pine tree', 'bottom', tree(2, (40, 100, 52), pine=True), blocking=True)
@@ -769,18 +769,33 @@ def gen_terrain_and_items():
     item(80, 'archway', 'top', archway())
     item(81, 'roof', 'top', roof())
     item(82, 'tree canopy', 'top', canopy())
-    item(90, 'dead rat', 'common', corpse('rat'))
-    item(91, 'dead wolf', 'common', corpse('wolf'))
-    item(92, 'dead goblin', 'common', corpse('goblin'))
-    item(93, 'pile of bones', 'common', corpse('bones'))
-    item(94, 'dead spider', 'common', corpse('spider'))
-    item(95, 'pool of blood', 'border', corpse('blood'))
+    item(90, 'dead rat', 'common', corpse('rat'), file='corpses')
+    item(91, 'dead wolf', 'common', corpse('wolf'), file='corpses')
+    item(92, 'dead goblin', 'common', corpse('goblin'), file='corpses')
+    item(93, 'pile of bones', 'common', corpse('bones'), file='corpses')
+    item(94, 'dead spider', 'common', corpse('spider'), file='corpses')
+    item(95, 'pool of blood', 'border', corpse('blood'), file='corpses')
     sh.save('Assets/Tilesets/terrain.png')
-    items.sort(key=lambda d: d['id'])
-    with open('Data/items.json', 'w') as f:
-        f.write('{\n "version": 1,\n "tileSize": 32,\n "sheets": {"terrain": "Assets/Tilesets/terrain.png"},\n "items": [\n')
-        f.write(',\n'.join('  ' + json.dumps(d) for d in items))
-        f.write('\n ]\n}\n')
+    write_items(items)
+
+# Data/items.json lists the sub-files; each Data/items/<file>.json holds {"items": [...]}.
+# Same layout as ItemTypes::save in the map editor, so saving there produces no spurious diffs.
+KIND_FILES = {'ground': 'ground', 'border': 'borders', 'bottom': 'objects', 'common': 'common', 'top': 'top'}
+ITEM_FILES = ['ground', 'borders', 'objects', 'common', 'corpses', 'top']
+
+def compact(v):
+    return json.dumps(v, separators=(',', ':'), ensure_ascii=False)
+
+def write_items(items):
+    os.makedirs('Data/items', exist_ok=True)
+    for name in ITEM_FILES:
+        group = sorted((d for f, d in items if f == name), key=lambda d: d['id'])
+        with open(f'Data/items/{name}.json', 'w', encoding='utf-8', newline='\n') as f:
+            f.write('{\n "items": [\n' + ',\n'.join('  ' + compact(d) for d in group) + '\n ]\n}\n')
+    with open('Data/items.json', 'w', encoding='utf-8', newline='\n') as f:
+        f.write('{\n "version": 2,\n "tileSize": 32,\n'
+                ' "sheets": ' + compact({'terrain': 'Assets/Tilesets/terrain.png'}) + ',\n'
+                ' "files": ' + compact([f'items/{n}.json' for n in ITEM_FILES]) + '\n}\n')
 
 if __name__ == '__main__':
     gen_terrain_and_items(); gen_outfits(); gen_effects()

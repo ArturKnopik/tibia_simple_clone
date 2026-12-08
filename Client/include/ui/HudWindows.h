@@ -61,7 +61,7 @@ private:
 // Settings and logout buttons.
 class MenuWindow : public gui::Window {
 public:
-    static constexpr float WIDTH = 150.f;
+    static constexpr float WIDTH = 240.f;
 
     MenuWindow();
     std::function<void()> onSettings;
@@ -69,6 +69,17 @@ public:
 
 private:
     void addButton(const char* text, std::function<void()>& action, float y);
+};
+
+// Fixed column on the right edge of the screen, always visible: holds the status and menu windows.
+// Its width is in GUI units, so it grows with the HUD scale; the game frame is centred in the rest.
+class SidePanel : public gui::Panel {
+public:
+    static constexpr float WIDTH = 260.f;
+    static constexpr float MARGIN = 10.f;
+
+    SidePanel();
+    void onLayout(sf::Vector2f parentSize) override;  // full screen height
 };
 
 }  // namespace g2d::ui

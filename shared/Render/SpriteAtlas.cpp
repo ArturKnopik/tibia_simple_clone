@@ -38,8 +38,13 @@ sf::IntRect SpriteAtlas::cellRect(const std::string& sheetName, int index) const
 }
 
 void SpriteAtlas::appendQuad(sf::VertexArray& va, sf::FloatRect dst, sf::IntRect src, sf::Color color) {
+    // Texture coordinates are pulled in by a hundredth of a texel. At non-integer zoom (fullscreen) a pixel
+    // on a tile edge samples exactly at the cell border, and rounding could pick the neighbouring atlas
+    // cell - often transparent, which showed up as thin dark lines between tiles. Invisible otherwise.
+    constexpr float INSET = 0.01f;
     const float l = dst.position.x, t = dst.position.y, r = l + dst.size.x, b = t + dst.size.y;
-    const float u0 = float(src.position.x), v0 = float(src.position.y), u1 = u0 + float(src.size.x), v1 = v0 + float(src.size.y);
+    const float u0 = float(src.position.x) + INSET, v0 = float(src.position.y) + INSET;
+    const float u1 = float(src.position.x + src.size.x) - INSET, v1 = float(src.position.y + src.size.y) - INSET;
     va.append(sf::Vertex{{l, t}, color, {u0, v0}});
     va.append(sf::Vertex{{r, t}, color, {u1, v0}});
     va.append(sf::Vertex{{r, b}, color, {u1, v1}});

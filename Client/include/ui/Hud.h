@@ -4,7 +4,7 @@
 
 namespace g2d::ui {
 
-// The in-game screen: info bar, status, chat, menu and the (hidden) settings window.
+// The in-game screen: info bar, chat, the side panel (status, menu) and the (hidden) settings window.
 class Hud : public gui::Widget {
 public:
     Hud();
@@ -12,6 +12,7 @@ public:
     StatusWindow& status() { return *status_; }
     ChatWindow& chat() { return *chat_; }
     MenuWindow& menu() { return *menu_; }
+    SidePanel& panel() { return *panel_; }
     SettingsWindow& settings() { return *settings_; }
 
 private:
@@ -19,6 +20,7 @@ private:
     StatusWindow* status_ = nullptr;
     ChatWindow* chat_ = nullptr;
     MenuWindow* menu_ = nullptr;
+    SidePanel* panel_ = nullptr;
     SettingsWindow* settings_ = nullptr;
 };
 

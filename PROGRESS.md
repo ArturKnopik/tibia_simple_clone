@@ -3,12 +3,12 @@
 ## Done (session 1, 2026-12-08)
 
 - **Stage 1 – build:** `build.ps1`/`build.bat` (all|client|server|editor|tests), CMake + vcpkg manifest (SFML 3.0.2, Boost.Asio 1.92, LuaJIT, sol2, imgui-sfml,
-  nlohmann-json, libsodium, gtest). All 4 executables build with MSVC 2022 (C++20, /W4).
+  nlohmann-json, gtest). All 4 executables build with MSVC 2022 (C++20, /W4).
 - **Stage 2 – tile engine (`shared/`):** `Position`, `Thing`, `ItemType`/`ItemTypes` (Data/items.json),
   `Item` (actionId, transition, custom props), `Tile` (deterministic layered stack, creatures, flags),
   `Map` (sparse sectors, creature spatial index), `Viewport` (TFS floors + perspective), map format v1 (JSON).
 - **Stage 3 – networking/login:** `NetworkMessage` (TFS-style add/get, uint32 opcode), framing with
-  Adler-32 + fragmentation, async server, sessions, accounts.txt with Argon2id (dev-only `plain:`),
+  Adler-32 + fragmentation, async server, sessions, accounts.txt with plain-text passwords,
   login off the game thread, duplicate-login protection, rate limiting, protocol validation.
 - **Stage 4 – map streaming:** MapDescription / MapSlice / FloorChange / MapChange / TileUpdate,
   CreatureAdd/Remove/Move/Turn/Say, CancelWalk, MagicEffect, TextMessage; spectator-based updates.
