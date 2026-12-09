@@ -1,11 +1,12 @@
-"""Generates the default test maps in the game2d-map v1 format (same format the MapEditor saves).
+"""Generates the default world map (one map, no sub-maps) in the game2d-map v1 format (same format the
+MapEditor saves). The town lies in the west, the forest directly east of it, joined by the dirt road.
 Run: python tools/gen_maps.py"""
 import json, os
 
 class M:
-    def __init__(s, mid, name, w, h, spawn, script=''):
-        s.d = {'format': 'game2d-map', 'version': 1, 'id': mid, 'name': name, 'width': w, 'height': h,
-               'spawn': dict(zip('xyz', spawn)), 'script': script, 'tilesets': ['terrain'], 'metadata': {}}
+    def __init__(s, mid, name, spawn):
+        s.d = {'format': 'game2d-map', 'version': 1, 'id': mid, 'name': name, 'spawn': dict(zip('xyz', spawn)),
+               'tilesets': ['terrain'], 'metadata': {}, 'permanentChunks': [{'x': 0, 'y': 0}]}
         s.t = {}
     def tile(s, x, y, z):
         return s.t.setdefault((x, y, z), {'x': x, 'y': y, 'z': z, 'items': []})
@@ -34,14 +35,15 @@ class M:
         os.makedirs(os.path.dirname(path), exist_ok=True)
         open(path, 'w').write('{\n' + head + ',\n "tiles": [\n' + body + '\n ]\n}\n')
 
-def tr(kind, x, y, z, m=None):
-    d = {'type': kind, 'x': x, 'y': y, 'z': z}
-    if m: d['map'] = m
-    return d
+def tr(kind, x, y, z):
+    return {'type': kind, 'x': x, 'y': y, 'z': z}
 
-def town():
-    m = M('town', 'Town of Aldwyn', 48, 40, (12, 12, 7), 'maps/town.lua')
-    W, H = 48, 40
+TOWN_W, TOWN_H = 48, 40
+FOREST_X, FOREST_W, FOREST_H = TOWN_W, 32, 32  # the forest starts right after the town's east border
+ROAD_GAP = range(14, 18)                         # rows where the road passes the town/forest tree line
+
+def town(m):
+    W, H = TOWN_W, TOWN_H
     m.fill(0, 0, W - 1, H - 1, 7, 1)
     for x in range(0, W, 5):
         for y in range(0, H, 7): m.ground((x * 3) % W, (y + x) % H, 7, 2)
@@ -49,7 +51,8 @@ def town():
     for x in range(W):
         for y in (0, H - 1): m.put(x, y, 7, 22)
     for y in range(1, H - 1):
-        for x in (0, W - 1): m.put(x, y, 7, 22)
+        m.put(0, y, 7, 22)
+        if y not in ROAD_GAP: m.put(W - 1, y, 7, 22)
     # lake
     for x in range(30, 40):
         for y in range(26, 34):
@@ -87,9 +90,8 @@ def town():
     m.put(11, 22, 8, 44); m.put(18, 22, 8, 44)
     m.put(20, 25, 8, {'id': 29, 'transition': tr('teleport', 12, 12, 7)})
     m.put(9, 18, 8, {'id': 61, 'actionId': 2002})
-    # portal to the forest map
-    m.put(40, 14, 7, {'id': 30, 'transition': tr('mapchange', 4, 16, 7, 'forest')})
-    m.put(40, 13, 7, 24); m.put(40, 16, 7, 24)
+    # the road continues east into the forest
+    m.fill(44, 14, W - 1, 17, 7, 3)
     # teleport pad near the spawn -> lake shore
     m.put(16, 10, 7, {'id': 29, 'transition': tr('teleport', 30, 24, 7)})
     # protection zone around the spawn/temple square and inside the house (no combat, monsters stay out)
@@ -97,29 +99,33 @@ def town():
     m.flag(6, 5, 11, 9, 7, 1)
     # a few pine trees and flowers around town
     for (x, y) in [(4, 30), (8, 34), (14, 33), (26, 36), (43, 30), (44, 22), (25, 8)]: m.put(x, y, 7, 35)
-    m.save('Maps/town.json')
 
-def forest():
-    m = M('forest', 'Whispering Forest', 32, 32, (5, 16, 7), 'maps/forest.lua')
-    m.fill(0, 0, 31, 31, 7, 2)
-    for x in range(32):
-        for y in (0, 31): m.put(x, y, 7, 22)
-    for y in range(1, 31):
-        for x in (0, 31): m.put(x, y, 7, 22)
+def forest(m):
+    ox, W, H = FOREST_X, FOREST_W, FOREST_H
+    m.fill(ox, 0, ox + W - 1, H - 1, 7, 2)
+    for x in range(W):
+        for y in (0, H - 1): m.put(ox + x, y, 7, 22)
+    for y in range(1, H - 1):
+        if y not in ROAD_GAP: m.put(ox, y, 7, 22)
+        m.put(ox + W - 1, y, 7, 22)
     import random
     rnd = random.Random(7)
     for _ in range(70):
         x, y = rnd.randrange(2, 30), rnd.randrange(2, 30)
         if abs(y - 16) <= 1 or (x < 8 and abs(y - 16) < 4): continue
-        m.put(x, y, 7, rnd.choice([22, 35, 22, 24, 23]))
+        m.put(ox + x, y, 7, rnd.choice([22, 35, 22, 24, 23]))
         if rnd.random() < 0.3 and y > 1: pass
     for _ in range(40):
         x, y = rnd.randrange(2, 30), rnd.randrange(2, 30)
-        m.put(x, y, 7, rnd.choice([40, 44, 42]))
-    m.fill(1, 15, 30, 17, 7, 3)
-    m.put(2, 16, 7, {'id': 30, 'transition': tr('mapchange', 38, 14, 7, 'town')})
-    m.put(25, 16, 7, {'id': 61, 'actionId': 3001})
-    m.save('Maps/forest.json')
+        m.put(ox + x, y, 7, rnd.choice([40, 44, 42]))
+    m.fill(ox, 15, ox + W - 2, 17, 7, 3)  # the road from town runs on to the east border
+    m.put(ox + 25, 16, 7, {'id': 61, 'actionId': 3001})
+
+def world():
+    m = M('world', 'Aldwyn', (12, 12, 7))
+    town(m)
+    forest(m)
+    m.save('Maps/world.json')
 
 if __name__ == '__main__':
-    town(); forest(); print('maps generated')
+    world(); print('map generated')

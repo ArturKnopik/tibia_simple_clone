@@ -1,4 +1,7 @@
-"""Generates the game's pixel-art sprite sheets and the item types (Data/items.json + Data/items/*.json) (pure Python, no dependencies).
+"""Generates the game's pixel-art sprite sheets, the item types (Data/items.json + Data/items/*.json) and the
+asset index Data/assets.json (outfits, magic effects, missiles) (pure Python, no dependencies).
+Item appearance lives in the JSON files; game attributes (equipment slots, attack, armor, healing, ...) are
+assigned by the Lua scripts at startup (Lua/items/*.lua).
 Original art in a classic top-down 2D MMORPG style: 32x32 tiles, light from the top-left,
 dark outlines, dithered ground and tall objects (trees) spanning 2x2 tiles drawn up/left of their tile.
 Run: python tools/gen_assets.py  (from the project root)."""
@@ -490,6 +493,79 @@ def mug():
     s.ellipse(bx, by - 9, 4, 1.5, (240, 220, 120))
     return finish(s)
 
+# ------------------------------------------------------------------ inventory items (1x1, lying on the ground)
+
+def coins():
+    s = Spr()
+    for (cx, cy) in ((12, 20), (19, 21), (15, 16), (21, 15), (10, 14)):
+        s.ellipse(cx, cy + 1, 4.5, 2.2, (150, 110, 20)); s.ellipse(cx, cy, 4.5, 2.2, (240, 196, 60))
+        s.rect(cx - 1, cy - 1, cx + 2, cy, (255, 236, 150))
+    return finish(s)
+
+def apple():
+    s = Spr()
+    s.ellipse(16, 20, 6.5, 6, (196, 40, 36)); s.ellipse(13, 17, 2, 2, (240, 120, 110))
+    s.line(16, 14, 17, 10, (90, 60, 30)); s.ellipse(20, 11, 3, 1.5, (70, 140, 50))
+    return finish(s)
+
+def potion():
+    s = Spr()
+    s.rect(14, 8, 19, 13, (200, 200, 220)); s.rect(13, 7, 20, 9, (130, 90, 50))
+    s.ellipse(16.5, 20, 7, 7, (190, 30, 60)); s.ellipse(14, 17, 2, 2, (255, 170, 190))
+    return finish(s)
+
+def short_sword():
+    s = Spr()
+    s.line(9, 24, 23, 10, (210, 214, 224)); s.line(10, 24, 24, 10, (160, 164, 176)); s.line(9, 23, 23, 9, (240, 244, 250))
+    s.line(6, 22, 12, 28, (120, 84, 40)); s.line(7, 22, 13, 28, (150, 110, 50))
+    s.rect(4, 26, 8, 30, (90, 60, 30))
+    return finish(s)
+
+def round_shield():
+    s = Spr()
+    s.ellipse(16, 17, 10, 10, (120, 80, 44)); s.ellipse(16, 17, 8, 8, (150, 104, 58))
+    s.ellipse(16, 17, 3, 3, (200, 200, 210))
+    for a in range(0, 360, 45):
+        s.put(16 + 8.5 * math.cos(math.radians(a)), 17 + 8.5 * math.sin(math.radians(a)), (210, 210, 220))
+    return finish(s)
+
+# ------------------------------------------------------------------ equipment (1x1, lying on the ground)
+
+LEATHER = (150, 100, 56)
+
+def leather_helmet():
+    s = Spr()
+    s.ellipse(16, 17, 9, 8, LEATHER); s.rect(7, 17, 26, 24, LEATHER)
+    s.rect(7, 21, 26, 24, (120, 78, 42)); s.rect(15, 9, 18, 24, (176, 124, 72))
+    return finish(s)
+
+def leather_armor():
+    s = Spr()
+    s.rect(9, 8, 24, 27, LEATHER); s.rect(5, 8, 10, 17, (136, 90, 50)); s.rect(23, 8, 28, 17, (136, 90, 50))
+    s.rect(13, 8, 20, 11, (90, 60, 34)); s.rect(9, 19, 24, 21, (110, 72, 40)); s.rect(15, 20, 18, 21, (210, 190, 90))
+    return finish(s)
+
+def leather_legs():
+    s = Spr()
+    s.rect(9, 6, 24, 12, (120, 80, 44)); s.rect(9, 11, 15, 28, LEATHER); s.rect(18, 11, 24, 28, LEATHER)
+    s.rect(9, 9, 24, 10, (90, 60, 34))
+    return finish(s)
+
+def leather_boots():
+    s = Spr()
+    for ox in (7, 18):
+        s.rect(ox, 10, ox + 6, 23, LEATHER); s.rect(ox, 21, ox + 9, 26, (120, 78, 42)); s.rect(ox, 10, ox + 6, 12, (176, 124, 72))
+    return finish(s)
+
+def ring():
+    s = Spr()
+    s.ellipse(16, 19, 6, 5, (230, 190, 70))
+    for y in range(32):
+        for x in range(32):
+            if ((x + 0.5 - 16) / 3.5) ** 2 + ((y + 0.5 - 19) / 2.8) ** 2 <= 1: s.p[y][x] = None
+    s.ellipse(16, 13, 2.5, 2.5, (60, 200, 120)); s.put(15, 12, (200, 255, 220))
+    return finish(s)
+
 def sign():
     s = canvas()
     wood = (150, 108, 62)
@@ -647,6 +723,7 @@ def spider(d, f):
     s.outline((16, 12, 10))
     return s
 
+# (name, painter) - the name is how scripts and accounts refer to an outfit
 OUTFITS = [
     # players / npcs
     lambda d, f: humanoid(d, f, (52, 86, 176), (226, 184, 148), (92, 62, 36), weapon=(190, 190, 200), cape=(140, 30, 36)),
@@ -661,7 +738,11 @@ OUTFITS = [
     spider,
 ]
 
+OUTFIT_NAMES = ['knight', 'mage', 'ranger', 'guard', 'rat', 'wolf', 'goblin', 'skeleton', 'spider']
+OUTFIT_FRAMES = 3  # walk frames per direction; directions north, east, south, west follow each other
+
 def gen_outfits():
+    assert len(OUTFIT_NAMES) == len(OUTFITS)
     sh = Sheet(12, len(OUTFITS))
     for o, fn in enumerate(OUTFITS):
         for d in range(4):
@@ -669,8 +750,11 @@ def gen_outfits():
                 sh.place(o * 12 + d * 3 + f, fn(d, f))
     sh.save('Assets/Sprites/outfits.png')
 
+EFFECT_NAMES = ['teleport', 'puff', 'hearts', 'blood', 'block']
+EFFECT_FRAMES = 4
+
 def gen_effects():
-    sh = Sheet(4, 5)
+    sh = Sheet(EFFECT_FRAMES, len(EFFECT_NAMES))
     for f in range(4):
         rnd = random.Random(f)
         s = Spr()  # 0 teleport sparkles
@@ -700,6 +784,34 @@ def gen_effects():
             s.line(16 + r * math.cos(a) * 0.4, 16 + r * math.sin(a) * 0.4, 16 + r * math.cos(a), 16 + r * math.sin(a), (230, 230, 200), 255 - f * 55)
         sh.place(16 + f, s)
     sh.save('Assets/Sprites/effects.png')
+
+# Distance effects (missiles): one row per missile, MISSILE_FRAMES frames, drawn flying to the right (east).
+# The client rotates them towards the target at runtime, so no per-direction sprites exist.
+MISSILE_FRAMES = 4
+MISSILE_NAMES = ['arrow', 'fireball', 'energy-bolt']
+
+def gen_missiles():
+    sh = Sheet(MISSILE_FRAMES, len(MISSILE_NAMES))
+    for f in range(MISSILE_FRAMES):
+        s = Spr()  # 0 arrow (fletching flutters)
+        s.line(6, 16, 26, 16, (150, 110, 60)); s.line(6, 17, 26, 17, (110, 80, 44))
+        s.rect(24, 14, 27, 20, (190, 190, 200)); s.put(28, 16, (220, 220, 230)); s.put(28, 17, (220, 220, 230))
+        flap = 1 if f % 2 else 0
+        s.line(3, 13 - flap, 8, 16, (230, 230, 230)); s.line(3, 20 + flap, 8, 17, (230, 230, 230))
+        sh.place(f, s)
+        s = Spr()  # 1 fireball with a flickering tail
+        for i in range(5):
+            r = 2 + i * 0.8
+            s.ellipse(9 + i * 3 + (f % 2), 16 + ((i + f) % 3 - 1), r, r, (255, 90 + i * 30, 20), 120 + i * 25)
+        s.ellipse(24, 16, 5, 5, (255, 200, 60)); s.ellipse(25, 16, 2.5, 2.5, (255, 250, 210))
+        sh.place(MISSILE_FRAMES + f, s)
+        s = Spr()  # 2 energy bolt (pulsing)
+        pulse = 1 + 0.5 * math.sin(f * math.pi / 2)
+        s.ellipse(20, 16, 4 * pulse, 4 * pulse, (90, 160, 255), 200); s.ellipse(20, 16, 2, 2, (230, 245, 255))
+        for i in range(4):
+            s.ellipse(14 - i * 3, 16 + (1 if (i + f) % 2 else -1), 1.5, 1.5, (120, 180, 255), 180 - i * 40)
+        sh.place(2 * MISSILE_FRAMES + f, s)
+    sh.save('Assets/Sprites/missiles.png')
 
 # ------------------------------------------------------------------ terrain sheet + items.json
 
@@ -766,6 +878,16 @@ def gen_terrain_and_items():
     item(61, 'chest', 'common', chest(), blocking=True)
     item(62, 'torch', 'common', [torch(i) for i in range(3)], frameMs=160, movable=True)
     item(63, 'mug', 'common', mug(), movable=True, stackable=True)
+    item(64, 'gold coin', 'common', coins(), movable=True, stackable=True, description='Shiny gold.')
+    item(65, 'apple', 'common', apple(), movable=True, stackable=True, maxStack=20, description='A juicy apple.')
+    item(66, 'health potion', 'common', potion(), movable=True, stackable=True, maxStack=25, description='Restores some health.')
+    item(67, 'short sword', 'common', short_sword(), movable=True)
+    item(68, 'wooden shield', 'common', round_shield(), movable=True)
+    item(69, 'leather helmet', 'common', leather_helmet(), movable=True)
+    item(70, 'leather armor', 'common', leather_armor(), movable=True)
+    item(71, 'leather legs', 'common', leather_legs(), movable=True)
+    item(72, 'leather boots', 'common', leather_boots(), movable=True)
+    item(73, 'ring of vitality', 'common', ring(), movable=True, description='It pulses with life.')
     item(80, 'archway', 'top', archway())
     item(81, 'roof', 'top', roof())
     item(82, 'tree canopy', 'top', canopy())
@@ -793,10 +915,26 @@ def write_items(items):
         with open(f'Data/items/{name}.json', 'w', encoding='utf-8', newline='\n') as f:
             f.write('{\n "items": [\n' + ',\n'.join('  ' + compact(d) for d in group) + '\n ]\n}\n')
     with open('Data/items.json', 'w', encoding='utf-8', newline='\n') as f:
-        f.write('{\n "version": 2,\n "tileSize": 32,\n'
+        f.write('{\n "version": 2,\n "tileSize": 32,\n "defaultMaxStack": 100,\n'
                 ' "sheets": ' + compact({'terrain': 'Assets/Tilesets/terrain.png'}) + ',\n'
                 ' "files": ' + compact([f'items/{n}.json' for n in ITEM_FILES]) + '\n}\n')
 
+# Data/assets.json: every outfit, magic effect and missile with its sheet cells and timing. Server, client and
+# scripts refer to them by id or name; nothing about them is built into the engine.
+def write_assets():
+    def anim(i, name, sheet, frames, frame_ms):
+        return {'id': i, 'name': name, 'sheet': sheet, 'index': i * frames, 'frames': frames, 'frameMs': frame_ms}
+    outfits = [{'id': i, 'name': n, 'sheet': 'outfits', 'index': i * 4 * OUTFIT_FRAMES, 'frames': OUTFIT_FRAMES}
+               for i, n in enumerate(OUTFIT_NAMES)]
+    effects = [anim(i, n, 'effects', EFFECT_FRAMES, 120) for i, n in enumerate(EFFECT_NAMES)]
+    missiles = [anim(i, n, 'missiles', MISSILE_FRAMES, 80) for i, n in enumerate(MISSILE_NAMES)]
+    data = {'version': 1, 'sheets': {'outfits': 'Assets/Sprites/outfits.png', 'effects': 'Assets/Sprites/effects.png',
+                                     'missiles': 'Assets/Sprites/missiles.png'},
+            'missileMsPerTile': 60, 'outfits': outfits, 'effects': effects, 'missiles': missiles}
+    with open('Data/assets.json', 'w', encoding='utf-8', newline=chr(10)) as f:
+        json.dump(data, f, indent=1)
+        f.write(chr(10))
+
 if __name__ == '__main__':
-    gen_terrain_and_items(); gen_outfits(); gen_effects()
+    gen_terrain_and_items(); gen_outfits(); gen_effects(); gen_missiles(); write_assets()
     print('assets generated')

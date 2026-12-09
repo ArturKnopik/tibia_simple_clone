@@ -1,4 +1,6 @@
 #pragma once
+#include "Gui/Widget.h"
+
 #include <filesystem>
 #include <functional>
 #include <memory>
@@ -8,12 +10,11 @@
 #include <string_view>
 #include <unordered_map>
 
-#include "Gui/Widget.h"
-
 namespace g2d::gui {
 
-struct LayoutError : std::runtime_error {
-    using std::runtime_error::runtime_error;
+struct LayoutError : std::runtime_error
+{
+	using std::runtime_error::runtime_error;
 };
 
 // Creates widgets by type name and builds whole widget trees from JSON, so screens can be described as data
@@ -30,36 +31,38 @@ struct LayoutError : std::runtime_error {
 // Common properties of every widget: type, id, position [x,y], size [w,h], anchor ("TopLeft".."BottomRight")
 // with offset [x,y], fill (fill the parent), visible, enabled, transparent (clicks pass through), children [...].
 // The built-in types and their own properties are listed in Gui/README.md.
-class WidgetFactory {
+class WidgetFactory
+{
 public:
-    using json = nlohmann::json;
-    using Creator = std::function<std::unique_ptr<Widget>(const json& spec)>;
+	using json = nlohmann::json;
+	using Creator = std::function<std::unique_ptr<Widget>(const json& spec)>;
 
-    WidgetFactory();  // registers the built-in widget types
+	WidgetFactory(); // registers the built-in widget types
 
-    void registerType(std::string name, Creator creator);
-    template <class T>
-    void registerType(std::string name) {
-        registerType(std::move(name), [](const json&) { return std::make_unique<T>(); });
-    }
-    bool hasType(std::string_view name) const;
+	void registerType(std::string name, Creator creator);
+	template <class T>
+	void registerType(std::string name)
+	{
+		registerType(std::move(name), [](const json&) { return std::make_unique<T>(); });
+	}
+	bool hasType(std::string_view name) const;
 
-    // Builds `spec` with its children and adds it to `parent`. A JSON array builds every element.
-    // Throws LayoutError on an unknown type or a malformed spec; nothing is added to `parent` then.
-    Widget& build(Widget& parent, const json& spec) const;
-    Widget& buildFromFile(Widget& parent, const std::filesystem::path& file) const;
+	// Builds `spec` with its children and adds it to `parent`. A JSON array builds every element.
+	// Throws LayoutError on an unknown type or a malformed spec; nothing is added to `parent` then.
+	Widget& build(Widget& parent, const json& spec) const;
+	Widget& buildFromFile(Widget& parent, const std::filesystem::path& file) const;
 
-    // Sets the common properties (used by build; also handy for widgets created in code).
-    static void applyCommon(Widget& widget, const json& spec);
+	// Sets the common properties (used by build; also handy for widgets created in code).
+	static void applyCommon(Widget& widget, const json& spec);
 
 private:
-    std::unique_ptr<Widget> create(const json& spec) const;
-    void registerBuiltins();
-    void registerTextWidgets();
-    void registerInputWidgets();
-    void registerContainers();
+	std::unique_ptr<Widget> create(const json& spec) const;
+	void registerBuiltins();
+	void registerTextWidgets();
+	void registerInputWidgets();
+	void registerContainers();
 
-    std::unordered_map<std::string, Creator> creators_;
+	std::unordered_map<std::string, Creator> m_creators;
 };
 
-}  // namespace g2d::gui
+} // namespace g2d::gui

@@ -7,4 +7,4 @@ namespace g2d {
 // Searches the working directory, then parents of the executable, then the compile-time source dir.
 std::filesystem::path findDataRoot(const char* argv0 = nullptr);
 
-}  // namespace g2d
+} // namespace g2d

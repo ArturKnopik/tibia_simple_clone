@@ -1,12 +1,16 @@
 #pragma once
+#include "Core/Position.h"
+#include "Core/Scheduler.h"
+#include "Item/Equipment.h"
+#include "Item/Item.h"
+#include "Protocol/Protocol.h"
+
 #include <chrono>
+#include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <string>
-#include <vector>
-
-#include "Core/Position.h"
-#include "Item/Item.h"
 
 namespace g2d {
 
@@ -17,65 +21,96 @@ class Npc;
 
 // LuaJIT scripting layer (sol2). Scripts only reach the world through validated Game methods
 // and hold creatures as id handles, so a stale reference can never touch freed memory.
-class ScriptEngine {
+//
+// Everything that is not an asset is defined by the scripts at startup (see Lua/lib/core.lua for the Lua side):
+//  - item attributes (ItemType), monster types (MonsterType), spawns (Spawn), NPCs;
+//  - CreatureEvent: named handlers (login, logout, move, think, healthchange, advance, death, kill). Login and logout
+//    fire for every player; the others only for creatures that registered the event (creature:registerEvent(name)),
+//    which a script may do at any time, e.g. on login;
+//  - GlobalEvent (startup, shutdown, think with an interval), TalkAction (chat commands),
+//    Action (use, by item id or action id), MoveEvent (step in, by item id or action id);
+//  - EventCallback: hooks the engine asks before / while doing something (look, move item, equip, combat,
+//    experience, transitions); their return value changes what the engine does.
+class ScriptEngine
+{
 public:
-    explicit ScriptEngine(Game& game);
-    ~ScriptEngine();
+	using Clock = std::chrono::steady_clock;
 
-    // Loads Lua/events/*.lua, Lua/scripts/*.lua and the map scripts. Errors are logged, never fatal.
-    bool load(const std::filesystem::path& luaDir, const std::vector<std::pair<std::string, std::string>>& mapScripts);
-    bool reload();
-    size_t errorCount() const { return errors_; }
+	explicit ScriptEngine(Game& game);
+	~ScriptEngine();
 
-    // --- events (all exception-safe)
-    void onStartup();
-    void onPlayerLogin(Player& p);
-    void onPlayerLogout(Player& p);
-    void onPlayerMove(Player& p, const Position& from, const Position& to);
-    void onPlayerEnterMap(Player& p, const std::string& mapId);
-    bool onTransition(Player& p, const Transition& t, const Position& from);  // false = cancel
-    void onStepIn(Creature& c, uint16_t actionId, const Position& pos);
-    bool onUse(Player& p, uint16_t actionId, const Position& pos, uint16_t itemId);  // true = handled
-    bool onPlayerSay(Player& p, const std::string& text);                            // true = consumed
-    void onNpcThink(Npc& npc);
-    void onNpcHear(Npc& npc, Player& p, const std::string& text);
-    void onNpcRemoved(uint32_t npcId);
-    void onPlayerKill(Player& p, const std::string& monsterName, uint32_t monsterId);
-    void onPlayerDeath(Player& p, const std::string& killerName);
+	// Runs Lua/lib, items, monsters, events, scripts and world (each directory in name order). Errors are logged.
+	bool load(const std::filesystem::path& luaDir);
+	bool reload();
+	size_t errorCount() const { return m_errors; }
 
-    void tick(std::chrono::steady_clock::time_point now);  // runs due timers
+	// --- global events
+	void onStartup();
+	void onShutdown();
+	void onGlobalThink(Clock::time_point now); // runs the "think" global events that are due
 
-    // Executes a chunk of Lua (console / tests). Returns false and sets error on failure.
-    bool runString(const std::string& code, std::string& error);
+	// --- creature events
+	void onLogin(Player& p);
+	void onLogout(Player& p);
+	void onMove(Player& p, const Position& from, const Position& to);
+	void onThink(Creature& c, int intervalMs);
+	int onHealthChange(Creature& c, Creature* attacker, int delta); // returns the (possibly changed) delta
+	void onAdvance(Player& p, int oldLevel, int newLevel);
+	void onDeath(Creature& c, Creature* killer, uint16_t corpseId, const Position& pos);
+	void onKill(Creature& killer, Creature& target);
+	bool hasCreatureEvent(const std::string& name) const;
+
+	// --- event callbacks
+	bool callbackTransition(Player& p, const Transition& t, const Position& from); // false = cancel
+	std::string callbackLook(Player& p, const Item& item, const std::optional<Position>& pos, std::string description);
+	bool callbackMoveItem(Player& p, const Item& item, uint16_t count, const ItemLocation& from,
+	                      const ItemLocation& to);
+	bool callbackEquip(Player& p, const Item& item, EquipSlot slot);   // false = refuse
+	bool callbackDeEquip(Player& p, const Item& item, EquipSlot slot); // false = refuse
+	bool callbackTargetCombat(Creature& attacker, Creature& target);   // false = no attack
+	uint64_t callbackGainExperience(Player& p, Creature* source, uint64_t amount);
+
+	// --- actions, move events, talk actions
+	// An Action for the item's action id, else for its type. `pos` is set for world items. true = handled.
+	bool onUse(Player& p, const Item& item, const std::optional<Position>& pos, const ItemLocation& location);
+	void onStepIn(Creature& c, const Item& item, const Position& pos);
+	bool hasStepIn(const Item& item) const;
+	bool onSay(Player& p, const std::string& text); // true = a talk action took the text
+
+	// --- npcs
+	void onNpcThink(Npc& npc);
+	void onNpcHear(Npc& npc, Player& p, const std::string& text);
+	void onNpcRemoved(uint32_t npcId);
+
+	// Executes a chunk of Lua (console / tests). Returns false and sets error on failure.
+	bool runString(const std::string& code, std::string& error);
 
 private:
-    struct Impl;
+	struct Impl;
 
-    // --- setup (ScriptEngine.cpp)
-    void openSandbox();
-    void registerConstants();
-    void registerCreatureApi();
-    void registerScriptFunctions();
-    void registerGameApi();
-    void registerNpcApi();
-    size_t runScripts();
-    size_t runDirectory(const std::filesystem::path& dir);
-    void runFile(const std::filesystem::path& file);
-    void bindGlobalHandlers();
-    void clearHandlers();
+	void runScheduledEvent(Scheduler::TaskId taskId); // body of a Lua addEvent task
 
-    // Calls every handler registered for `event` (a copy, so handlers may register more).
-    template <class... Args>
-    void fire(const char* event, Args&&... args);
-    // Same, stops at the first handler returning `stopValue`; returns whether one did.
-    template <class... Args>
-    bool fireUntil(const char* event, bool stopValue, Args&&... args);
+	// --- setup
+	void openSandbox();
+	void registerConstants();
+	void registerCreatureApi();
+	void registerScriptFunctions();
+	void registerEngineApi();
+	void registerGameApi();
+	void registerNpcApi();
+	size_t runScripts();
+	size_t runDirectory(const std::filesystem::path& dir);
+	void runFile(const std::filesystem::path& file);
+	void clearHandlers();
 
-    std::unique_ptr<Impl> impl_;
-    Game& game_;
-    size_t errors_ = 0;
-    std::filesystem::path luaDir_;
-    std::vector<std::pair<std::string, std::string>> mapScripts_;
+	// Calls the handler of `type` of every creature event registered on `c`.
+	template <class... Args>
+	void fireCreatureEvent(Creature& c, const char* type, Args&&... args);
+
+	std::unique_ptr<Impl> m_impl;
+	Game& m_game;
+	size_t m_errors = 0;
+	std::filesystem::path m_luaDir;
 };
 
-}  // namespace g2d
+} // namespace g2d

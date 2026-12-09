@@ -1,8 +1,135 @@
 {
- "items": [
-  {"id":60,"name":"barrel","kind":"common","sheet":"terrain","sprite":64,"width":2,"height":2,"blocking":true,"movable":true},
-  {"id":61,"name":"chest","kind":"common","sheet":"terrain","sprite":66,"width":2,"height":2,"blocking":true},
-  {"id":62,"name":"torch","kind":"common","sheet":"terrain","sprite":84,"frames":3,"frameMs":160,"width":2,"height":2,"movable":true},
-  {"id":63,"name":"mug","kind":"common","sheet":"terrain","sprite":76,"movable":true,"stackable":true}
- ]
+    "items": [
+        {
+            "id": 60,
+            "name": "barrel",
+            "kind": "common",
+            "sheet": "terrain",
+            "sprite": 64,
+            "width": 2,
+            "height": 2,
+            "blocking": true,
+            "movable": true
+        },
+        {
+            "id": 61,
+            "name": "chest",
+            "kind": "common",
+            "sheet": "terrain",
+            "sprite": 66,
+            "width": 2,
+            "height": 2,
+            "blocking": true
+        },
+        {
+            "id": 62,
+            "name": "torch",
+            "kind": "common",
+            "sheet": "terrain",
+            "sprite": 84,
+            "frames": 3,
+            "frameMs": 160,
+            "width": 2,
+            "height": 2,
+            "movable": true
+        },
+        {
+            "id": 63,
+            "name": "mug",
+            "kind": "common",
+            "sheet": "terrain",
+            "sprite": 76,
+            "movable": true,
+            "stackable": true
+        },
+        {
+            "id": 64,
+            "name": "gold coin",
+            "kind": "common",
+            "sheet": "terrain",
+            "sprite": 77,
+            "movable": true,
+            "stackable": true,
+            "description": "Shiny gold."
+        },
+        {
+            "id": 65,
+            "name": "apple",
+            "kind": "common",
+            "sheet": "terrain",
+            "sprite": 78,
+            "movable": true,
+            "stackable": true,
+            "maxStack": 20,
+            "description": "A juicy apple."
+        },
+        {
+            "id": 66,
+            "name": "health potion",
+            "kind": "common",
+            "sheet": "terrain",
+            "sprite": 79,
+            "movable": true,
+            "stackable": true,
+            "maxStack": 25,
+            "description": "Restores some health."
+        },
+        {
+            "id": 67,
+            "name": "short sword",
+            "kind": "common",
+            "sheet": "terrain",
+            "sprite": 90,
+            "movable": true
+        },
+        {
+            "id": 68,
+            "name": "wooden shield",
+            "kind": "common",
+            "sheet": "terrain",
+            "sprite": 91,
+            "movable": true
+        },
+        {
+            "id": 69,
+            "name": "leather helmet",
+            "kind": "common",
+            "sheet": "terrain",
+            "sprite": 92,
+            "movable": true
+        },
+        {
+            "id": 70,
+            "name": "leather armor",
+            "kind": "common",
+            "sheet": "terrain",
+            "sprite": 93,
+            "movable": true
+        },
+        {
+            "id": 71,
+            "name": "leather legs",
+            "kind": "common",
+            "sheet": "terrain",
+            "sprite": 94,
+            "movable": true
+        },
+        {
+            "id": 72,
+            "name": "leather boots",
+            "kind": "common",
+            "sheet": "terrain",
+            "sprite": 95,
+            "movable": true
+        },
+        {
+            "id": 73,
+            "name": "ring of vitality",
+            "kind": "common",
+            "sheet": "terrain",
+            "sprite": 96,
+            "movable": true,
+            "description": "It pulses with life."
+        }
+    ]
 }
