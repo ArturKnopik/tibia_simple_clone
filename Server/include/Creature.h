@@ -1,4 +1,9 @@
 #pragma once
+#include "Core/Thing.h"
+#include "Item/Equipment.h"
+#include "Item/Inventory.h"
+#include "Protocol/Protocol.h"
+
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
@@ -8,102 +13,137 @@
 #include <string>
 #include <vector>
 
-#include "Core/Thing.h"
-#include "Map/Map.h"
-#include "Protocol/Protocol.h"
-
 namespace g2d {
 
 // Receives outgoing messages for a player (implemented by the network Session; mocked in tests).
-class ClientSink {
+class ClientSink
+{
 public:
-    virtual ~ClientSink() = default;
-    virtual void sendRaw(std::vector<uint8_t> message) = 0;
-    virtual void kick(const std::string& reason) = 0;
+	virtual ~ClientSink() = default;
+	virtual void sendRaw(std::vector<uint8_t> message) = 0;
+	virtual void kick(const std::string& reason) = 0;
 };
 
-class Creature : public Thing {
+// Every creature lives on the one world map (g_map); only its position is stored here.
+class Creature : public Thing
+{
 public:
-    using Clock = std::chrono::steady_clock;
+	using Clock = std::chrono::steady_clock;
 
-    bool isCreature() const override { return true; }
-    virtual bool isPlayer() const { return false; }
-    virtual bool isNpc() const { return false; }
-    virtual bool isMonster() const { return false; }
-    bool isDead() const { return health <= 0; }
-    uint8_t healthPercent() const {
-        return maxHealth <= 0 ? 0 : uint8_t(std::clamp(int((int64_t(health) * 100 + maxHealth - 1) / maxHealth), 0, 100));
-    }
+	bool isCreature() const override { return true; }
+	virtual bool isPlayer() const { return false; }
+	virtual bool isNpc() const { return false; }
+	virtual bool isMonster() const { return false; }
+	bool isDead() const { return health <= 0; }
+	uint8_t healthPercent() const
+	{
+		return maxHealth <= 0 ? 0
+		                      : uint8_t(std::clamp(int((int64_t(health) * 100 + maxHealth - 1) / maxHealth), 0, 100));
+	}
 
-    uint32_t id() const { return info.id; }
-    const std::string& name() const { return info.name; }
+	uint32_t id() const { return info.id; }
+	const std::string& name() const { return info.name; }
 
-    CreatureInfo info;
-    Position pos;
-    Map* map = nullptr;
-    Clock::time_point nextStepAt{};
-    int health = 100;
-    int maxHealth = 100;
-    uint32_t attackTarget = 0;  // creature id being attacked
-    Clock::time_point nextAttackAt{};
-    // Floor step (stairs/holes/ladders) performed when the current walk animation ends.
-    std::optional<std::pair<Position, Position>> pendingFloorStep;  // (expected current position, destination)
+	// Creature events (Lua CreatureEvent names) that fire for this creature; see ScriptEngine.
+	bool hasEvent(const std::string& name) const
+	{
+		return std::find(events.begin(), events.end(), name) != events.end();
+	}
+	bool registerEvent(const std::string& name)
+	{
+		if (hasEvent(name)) {
+			return false;
+		}
+		events.push_back(name);
+		return true;
+	}
+	bool unregisterEvent(const std::string& name) { return std::erase(events, name) > 0; }
+
+	CreatureInfo info;
+	Position pos;
+	bool placed = false; // on the map (false while being created / after removal)
+	Clock::time_point nextStepAt{};
+	int health = 100;
+	int maxHealth = 100;
+	uint32_t attackTarget = 0; // creature id being attacked
+	Clock::time_point nextAttackAt{};
+	Clock::time_point nextEventThinkAt{}; // "think" creature events run once per second
+	std::vector<std::string> events;
+	// Floor step (stairs/holes/ladders) performed when the current walk animation ends.
+	std::optional<std::pair<Position, Position>> pendingFloorStep; // (expected current position, destination)
 };
 
-class Player final : public Creature {
+// Sum of the attributes of everything a player wears.
+struct EquipmentBonus
+{
+	int attack = 0, defense = 0, armor = 0, maxHealth = 0, speed = 0;
+};
+
+class Player final : public Creature
+{
 public:
-    bool isPlayer() const override { return true; }
+	bool isPlayer() const override { return true; }
 
-    void send(NetworkMessage&& w) {
-        if (sink) {
-            sink->sendRaw(std::move(w.data()));
-        }
-    }
+	void send(NetworkMessage&& w)
+	{
+		if (sink) {
+			sink->sendRaw(std::move(w.data()));
+		}
+	}
 
-    std::shared_ptr<ClientSink> sink;
-    std::string accountLogin;
-    std::optional<Direction> pendingWalk;
-    std::map<std::string, int64_t> storage;  // quest/progress values (Lua)
-    int level = 1;
-    uint64_t experience = 0;
-    Clock::time_point lastCombatAt{};
-    Clock::time_point nextRegenAt{};
+	std::shared_ptr<ClientSink> sink;
+	std::string accountLogin;
+	std::optional<Direction> pendingWalk;
+	std::map<std::string, int64_t> storage; // quest/progress values (Lua)
+	Inventory inventory;
+	Equipment equipment;
+	EquipmentBonus bonus; // recalculated whenever the equipment changes
+	int level = 1;
+	uint64_t experience = 0;
+	Clock::time_point lastCombatAt{};
+	Clock::time_point nextRegenAt{};
 };
 
-// Static monster definition loaded from the files listed in Data/monsters.json.
-struct MonsterType {
-    std::string name;
-    uint16_t outfit = 4;
-    int health = 20;
-    int stepMs = 600;
-    int minDamage = 1, maxDamage = 5;
-    int attackMs = 2000;
-    int range = 1;  // 1 = melee, >1 = distance attack (needs line of sight)
-    int armor = 0;  // flat damage reduction
-    int experience = 10;
-    int viewRange = 6;
-    uint16_t corpse = 0;   // item placed on death (0 = none)
-    bool passive = false;  // attacks only when attacked first
+// Monster definition registered by a Lua script (Lua/monsters/*.lua) at startup.
+struct MonsterType
+{
+	std::string name;
+	uint16_t outfit = 0; // asset outfit id
+	int health = 20;
+	int stepMs = 600;
+	int minDamage = 1, maxDamage = 5;
+	int attackMs = 2000;
+	int range = 1;                    // 1 = melee, >1 = distance attack (needs line of sight)
+	std::optional<MissileId> missile; // shown for distance attacks
+	int armor = 0;                    // flat damage reduction
+	int defense = 0;                  // chance to block a hit, in percent
+	int experience = 10;
+	int viewRange = 6;
+	uint16_t corpse = 0;             // item placed on death (0 = none)
+	bool passive = false;            // attacks only when attacked first
+	std::vector<std::string> events; // creature events registered on every monster of this type
 };
 
-class Monster final : public Creature {
+class Monster final : public Creature
+{
 public:
-    bool isMonster() const override { return true; }
-    const MonsterType* type = nullptr;
-    Position home;
-    int spawnIndex = -1;
-    int wanderRadius = 4;
-    Clock::time_point nextThinkAt{};
-    Clock::time_point nextWanderAt{};
-    bool provoked = false;  // passive monsters fight back once attacked
+	bool isMonster() const override { return true; }
+	std::shared_ptr<const MonsterType> type; // shared: a script reload replaces the types, live monsters keep theirs
+	Position home;                           // spawn centre (or the creation position)
+	int spawnIndex = -1;
+	int wanderRadius = 4;
+	Clock::time_point nextThinkAt{};
+	Clock::time_point nextWanderAt{};
+	bool provoked = false; // passive monsters fight back once attacked
 };
 
-class Npc final : public Creature {
+class Npc final : public Creature
+{
 public:
-    bool isNpc() const override { return true; }
-    Clock::time_point nextThinkAt{};
-    Position home;
-    int wanderRadius = 3;
+	bool isNpc() const override { return true; }
+	Clock::time_point nextThinkAt{};
+	Position home;
+	int wanderRadius = 3;
 };
 
-}  // namespace g2d
+} // namespace g2d

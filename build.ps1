@@ -30,24 +30,16 @@ if ($What -contains 'tests') { $Test = $true }
 $root = $PSScriptRoot
 $buildDir = Join-Path $root 'vstudio'
 
-function Find-CMake {
-    $c = Get-Command cmake -ErrorAction SilentlyContinue
-    if ($c) { return $c.Source }
-    $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
-    if (Test-Path $vswhere) {
-        foreach ($vs in & $vswhere -all -products * -property installationPath) {
-            $p = Join-Path $vs 'Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe'
-            if (Test-Path $p) { return $p }
-        }
-    }
-    throw 'cmake not found. Install Visual Studio 2022 with C++ CMake tools or add cmake to PATH.'
-}
-
-if (-not $VcpkgRoot -or -not (Test-Path (Join-Path $VcpkgRoot 'scripts\buildsystems\vcpkg.cmake'))) {
-    throw 'vcpkg not found. Set VCPKG_ROOT or pass -VcpkgRoot <path to vcpkg>.'
-}
-$env:VCPKG_ROOT = $VcpkgRoot
+. (Join-Path $root 'tools\lib\Prerequisites.ps1')
 $cmake = Find-CMake
+if (-not $cmake) { Add-MissingTool 'cmake' $InstallHints.CMake }
+$vs = Find-VisualStudio
+if (-not $vs) { Add-MissingTool 'Visual Studio 2022 C++ build tools (MSVC)' $InstallHints.VisualStudio }
+$vcpkgDir = Find-VcpkgRoot $VcpkgRoot
+if (-not $vcpkgDir) { Add-MissingTool 'vcpkg (VCPKG_ROOT)' $InstallHints.Vcpkg }
+Assert-Prerequisites
+$VcpkgRoot = $env:VCPKG_ROOT = $vcpkgDir
+Write-Host "msvc  : $vs"
 Write-Host "cmake : $cmake"
 Write-Host "vcpkg : $VcpkgRoot"
 

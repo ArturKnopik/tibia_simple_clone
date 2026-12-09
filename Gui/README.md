@@ -51,6 +51,19 @@ gui.draw(window);                        // sets its own view
 | `TextLog` | `maxLines` |
 | `Window` | `title`, `closable`, `draggable` (`onClose`) |
 | `Column` | `spacing`, `padding` – stacks visible children, takes the content height |
+| `ItemSlot` | `index` – one item cell: icon via `setIconDrawer`, stack size, drag & drop (`onDropOnSlot`, `onDropOutside`), right click `onUse` |
+| `ItemGrid` | `slots`, `columns`, `slotSize`, `spacing` – grid of `ItemSlot`s forwarding their callbacks |
+
+Every widget has its own header (`Gui/Label.h`, `Gui/ItemGrid.h`, ...); `Gui/Widgets.h` includes all of them.
+
+### Drag & drop
+
+`ItemSlot` starts a drag after the mouse moved `DRAG_THRESHOLD` units with the left button held; the dragged
+icon is drawn above all widgets through `Gui::setDragPreview`. The amount follows the modifiers at the drop:
+none = whole stack, Shift = half, Ctrl = one (`DragAmount`). Dropping on another slot calls `onDropOnSlot`,
+dropping where no widget is (e.g. the game world) calls `onDropOutside` with window pixel coordinates.
+Applications can start their own drags (e.g. from the game world) with `setDragPreview` and find the drop
+target with `Gui::widgetAt(pixel)`.
 
 Common JSON properties: `type`, `id`, `position`, `size`, `anchor` + `offset`, `fill`, `visible`,
 `enabled`, `transparent`, `children`.

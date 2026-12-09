@@ -4,21 +4,21 @@
 
 .DESCRIPTION
   deployment\
-    Server\   Server.exe + DLLs, config\server.json, Data\ (accounts, items.json + items\,
-              monsters.json + monsters\, spawns), Maps\, Lua\
-    Client\   Client.exe + DLLs, Assets\, Data\items.json + Data\items\
+    Server\   Server.exe + DLLs, config\config.lua, Data\ (accounts, items.json + items\,
+              assets.json), Maps\, Lua\ (monsters, spawns, scripts)
+    Client\   Client.exe + DLLs, Assets\, Data\items.json + Data\items\, Datassets.json
 
   DLLs are found by walking each executable's imports (dumpbin), so only what is really needed is
   copied, including the MSVC runtime (no VC++ Redistributable install needed on the target PC).
 
   Runtime data survives a redeploy: Server\Data\players\, Server\Data\accounts.txt,
-  Server\config\server.json and Client\Data\client_settings.json are kept if they already exist
+  Server\config\config.lua and Client\Data\client_settings.json are kept if they already exist
   (use -Overwrite to replace accounts and config with the versions from the repository).
 
 .EXAMPLE
   .\deploy.ps1                   # build Release, deploy
   .\deploy.ps1 -SkipBuild        # deploy what is already built
-  .\deploy.ps1 -Overwrite        # also replace accounts.txt and server.json
+  .\deploy.ps1 -Overwrite        # also replace accounts.txt and config.lua
   .\deploy.ps1 -Zip              # additionally create deployment.zip
 #>
 param(
@@ -109,7 +109,7 @@ foreach ($exe in 'Server.exe', 'Client.exe') {
 
 $serverOut = Join-Path $OutDir 'Server'
 $clientOut = Join-Path $OutDir 'Client'
-$keepServer = @('Data\players', 'Data\accounts.txt', 'config\server.json')
+$keepServer = @('Data\players', 'Data\accounts.txt', 'config\config.lua')
 if ($Overwrite) { $keepServer = @('Data\players') }
 Clear-Except $serverOut $keepServer
 Clear-Except $clientOut @('Data\client_settings.json')
@@ -117,15 +117,13 @@ New-Item -ItemType Directory -Force $serverOut, $clientOut | Out-Null
 
 Write-Host "`n== Server -> $serverOut ==" -ForegroundColor Cyan
 Copy-WithDependencies (Join-Path $bin 'Server.exe') $serverOut
-Copy-Keep (Join-Path $root 'Server\config\server.json') (Join-Path $serverOut 'config\server.json') (-not $Overwrite)
+Copy-Keep (Join-Path $root 'Server\config\config.lua') (Join-Path $serverOut 'config\config.lua') (-not $Overwrite)
 Copy-Keep (Join-Path $root 'Data\accounts.txt') (Join-Path $serverOut 'Data\accounts.txt') (-not $Overwrite)
-foreach ($f in 'items.json', 'monsters.json', 'spawns.json') {
+foreach ($f in 'items.json', 'assets.json') {
     Copy-Keep (Join-Path $root "Data\$f") (Join-Path $serverOut "Data\$f") $false
 }
-# sub-files listed by items.json / monsters.json
-foreach ($dir in 'items', 'monsters') {
-    Copy-Item (Join-Path $root "Data\$dir") (Join-Path $serverOut 'Data') -Recurse -Force
-}
+# sub-files listed by items.json
+Copy-Item (Join-Path $root 'Data\items') (Join-Path $serverOut 'Data') -Recurse -Force
 Copy-Item (Join-Path $root 'Maps') $serverOut -Recurse -Force
 Copy-Item (Join-Path $root 'Lua') $serverOut -Recurse -Force
 
@@ -133,6 +131,7 @@ Write-Host "`n== Client -> $clientOut ==" -ForegroundColor Cyan
 Copy-WithDependencies (Join-Path $bin 'Client.exe') $clientOut
 Copy-Keep (Join-Path $root 'Data\items.json') (Join-Path $clientOut 'Data\items.json') $false
 Copy-Item (Join-Path $root 'Data\items') (Join-Path $clientOut 'Data') -Recurse -Force
+Copy-Keep (Join-Path $root 'Datassets.json') (Join-Path $clientOut 'Datassets.json') $false
 Copy-Item (Join-Path $root 'Assets') $clientOut -Recurse -Force
 
 foreach ($d in $serverOut, $clientOut) {

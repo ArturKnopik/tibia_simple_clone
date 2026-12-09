@@ -1,27 +1,35 @@
 #pragma once
-#include "ui/HudWindows.h"
+#include "ui/ChatWindow.h"
+#include "ui/InfoBar.h"
+#include "ui/InventoryWindow.h"
+#include "ui/MenuWindow.h"
 #include "ui/SettingsWindow.h"
+#include "ui/SidePanel.h"
+#include "ui/StatusWindow.h"
 
 namespace g2d::ui {
 
-// The in-game screen: info bar, chat, the side panel (status, menu) and the (hidden) settings window.
-class Hud : public gui::Widget {
+// The in-game screen: info bar, chat, the side panel (status, inventory, menu) and the (hidden) settings window.
+class Hud : public gui::Widget
+{
 public:
-    Hud();
-    InfoBar& info() { return *info_; }
-    StatusWindow& status() { return *status_; }
-    ChatWindow& chat() { return *chat_; }
-    MenuWindow& menu() { return *menu_; }
-    SidePanel& panel() { return *panel_; }
-    SettingsWindow& settings() { return *settings_; }
+	Hud();
+	InfoBar& info() { return *m_info; }
+	StatusWindow& status() { return *m_status; }
+	InventoryWindow& inventory() { return *m_inventory; }
+	ChatWindow& chat() { return *m_chat; }
+	MenuWindow& menu() { return *m_menu; }
+	SidePanel& panel() { return *m_panel; }
+	SettingsWindow& settings() { return *m_settings; }
 
 private:
-    InfoBar* info_ = nullptr;
-    StatusWindow* status_ = nullptr;
-    ChatWindow* chat_ = nullptr;
-    MenuWindow* menu_ = nullptr;
-    SidePanel* panel_ = nullptr;
-    SettingsWindow* settings_ = nullptr;
+	InfoBar* m_info = nullptr;
+	StatusWindow* m_status = nullptr;
+	InventoryWindow* m_inventory = nullptr;
+	ChatWindow* m_chat = nullptr;
+	MenuWindow* m_menu = nullptr;
+	SidePanel* m_panel = nullptr;
+	SettingsWindow* m_settings = nullptr;
 };
 
-}  // namespace g2d::ui
+} // namespace g2d::ui

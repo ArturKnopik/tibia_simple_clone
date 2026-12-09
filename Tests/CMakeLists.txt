@@ -8,6 +8,8 @@ add_executable(Tests
   crash_handler.cpp
   test_editor.cpp
   test_client_settings.cpp
+  test_scheduler.cpp
+  test_inventory.cpp
   test_json_manifest.cpp
 )
 if(TARGET game_gui)
@@ -20,3 +22,5 @@ if(MSVC)
 endif()
 include(GoogleTest)
 gtest_discover_tests(Tests DISCOVERY_MODE PRE_TEST)
+game2d_ide_files(Tests FOLDER Tests)
+game2d_ide_app(Tests)

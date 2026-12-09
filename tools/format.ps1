@@ -15,22 +15,15 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $dirs = 'shared', 'Server', 'Client', 'MapEditor', 'Gui', 'Tests'
 
-function Find-ClangFormat {
-    if ($ClangFormat -and (Test-Path $ClangFormat)) { return $ClangFormat }
-    $c = Get-Command clang-format -ErrorAction SilentlyContinue
-    if ($c) { return $c.Source }
-    $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
-    if (Test-Path $vswhere) {
-        foreach ($vs in & $vswhere -all -products * -property installationPath) {
-            $p = Join-Path $vs 'VC\Tools\Llvm\x64\bin\clang-format.exe'
-            if (Test-Path $p) { return $p }
-        }
-    }
-    throw 'clang-format not found. Install "C++ Clang tools" in Visual Studio, `pip install clang-format==19.1.5`, or set CLANG_FORMAT.'
+. (Join-Path $PSScriptRoot 'lib\Prerequisites.ps1')
+$exe = Find-ClangFormat $ClangFormat
+if (-not $exe) { Add-MissingTool 'clang-format' $InstallHints.ClangFormat }
+Assert-Prerequisites
+$version = "$(& $exe --version)"
+Write-Host "clang-format: $exe ($version)"
+if ($version -notmatch 'version 19\.') {
+    Write-Host 'warning: CI checks with clang-format 19.1.5; other versions may format differently (pip install clang-format==19.1.5)' -ForegroundColor Yellow
 }
-
-$exe = Find-ClangFormat
-Write-Host "clang-format: $exe ($(& $exe --version))"
 $files = foreach ($d in $dirs) {
     Get-ChildItem (Join-Path $root $d) -Recurse -Include *.cpp, *.h -File | Select-Object -ExpandProperty FullName
 }

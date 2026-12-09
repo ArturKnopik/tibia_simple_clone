@@ -1,13 +1,12 @@
 local util = require("util")
 
--- Called before every transition (stairs, ladders, teleports, map changes). Return false to block it.
-function onTransition(player, transition)
-    print(string.format("%s uses %s %s -> %s %s", player:getName(), transition.type,
-        util.posToString(transition.from), transition.map ~= "" and transition.map or player:getMapId(),
-        util.posToString(transition.dest)))
+-- Asked before every transition (stairs, ladders, teleports). Return false to block it.
+local transitions = EventCallback()
+
+function transitions.onTransition(player, transition)
+    print(string.format("%s uses %s %s -> %s", player:getName(), transition.type,
+        util.posToString(transition.from), util.posToString(transition.dest)))
     return true
 end
 
-registerEvent("enterMap", function(player, mapId)
-    print(player:getName() .. " entered map " .. mapId)
-end)
+transitions:register()

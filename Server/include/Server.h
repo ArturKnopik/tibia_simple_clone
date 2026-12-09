@@ -1,11 +1,11 @@
 #pragma once
+#include "Accounts.h"
+#include "Config.h"
+
 #include <boost/asio.hpp>
 #include <memory>
 #include <string>
 #include <vector>
-
-#include "Accounts.h"
-#include "Config.h"
 
 namespace g2d {
 
@@ -14,26 +14,27 @@ class Session;
 
 // Asynchronous TCP acceptor. Network I/O and game logic share one io_context thread,
 // which keeps game state single-threaded and deterministic; password hashing runs on a worker pool.
-class Server {
+class Server
+{
 public:
-    Server(boost::asio::io_context& io, Game& game, const AccountStore& accounts, const ServerConfig& config);
-    ~Server();
+	Server(boost::asio::io_context& io, Game& game, const AccountStore& accounts, const ServerConfig& config);
+	~Server();
 
-    bool listen(std::string& error);
-    uint16_t port() const { return port_; }
-    void stop();
+	bool listen(std::string& error);
+	uint16_t port() const { return m_port; }
+	void stop();
 
 private:
-    void accept();
+	void accept();
 
-    boost::asio::io_context& io_;
-    Game& game_;
-    const AccountStore& accounts_;
-    const ServerConfig& config_;
-    boost::asio::ip::tcp::acceptor acceptor_;
-    boost::asio::thread_pool workers_{2};
-    std::vector<std::weak_ptr<Session>> sessions_;
-    uint16_t port_ = 0;
+	boost::asio::io_context& m_ioContext;
+	Game& m_game;
+	const AccountStore& m_accounts;
+	const ServerConfig& m_config;
+	boost::asio::ip::tcp::acceptor m_acceptor;
+	boost::asio::thread_pool m_workers{2};
+	std::vector<std::weak_ptr<Session>> m_sessions;
+	uint16_t m_port = 0;
 };
 
-}  // namespace g2d
+} // namespace g2d

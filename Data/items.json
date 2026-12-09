@@ -1,6 +1,7 @@
 {
     "version": 2,
     "tileSize": 32,
+    "defaultMaxStack": 100,
     "sheets": {
         "terrain": "Assets/Tilesets/terrain.png"
     },

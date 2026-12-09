@@ -10,82 +10,88 @@ namespace g2d {
 namespace asio = boost::asio;
 using asio::ip::tcp;
 
-Server::Server(asio::io_context& io, Game& game, const AccountStore& accounts, const ServerConfig& config)
-    : io_(io), game_(game), accounts_(accounts), config_(config), acceptor_(io) {}
+Server::Server(asio::io_context& io, Game& game, const AccountStore& accounts, const ServerConfig& config) :
+    m_ioContext(io), m_game(game), m_accounts(accounts), m_config(config), m_acceptor(io)
+{}
 
-Server::~Server() {
-    stop();
-    workers_.join();
+Server::~Server()
+{
+	stop();
+	m_workers.join();
 }
 
-bool Server::listen(std::string& error) {
-    boost::system::error_code ec;
-    auto addr = asio::ip::make_address(config_.bindAddress, ec);
-    if (ec) {
-        error = "invalid bind address " + config_.bindAddress;
-        return false;
-    }
-    tcp::endpoint ep(addr, config_.port);
-    acceptor_.open(ep.protocol(), ec);
-    if (!ec) {
-        acceptor_.set_option(tcp::acceptor::reuse_address(true), ec);
-    }
-    if (!ec) {
-        acceptor_.bind(ep, ec);
-    }
-    if (!ec) {
-        acceptor_.listen(asio::socket_base::max_listen_connections, ec);
-    }
-    if (ec) {
-        error = "listen on " + config_.bindAddress + ":" + std::to_string(config_.port) + " failed: " + ec.message();
-        return false;
-    }
-    port_ = acceptor_.local_endpoint().port();
-    if (!addr.is_loopback() && !config_.allowInsecureRemote) {
-        log::warn("Listening on {} without TLS: non-loopback clients will be refused (set allowInsecureRemote only for trusted LANs)",
-                  config_.bindAddress);
-    }
-    log::info("Server listening on {}:{}", config_.bindAddress, port_);
-    accept();
-    return true;
+bool Server::listen(std::string& error)
+{
+	boost::system::error_code ec;
+	auto addr = asio::ip::make_address(m_config.bindAddress, ec);
+	if (ec) {
+		error = "invalid bind address " + m_config.bindAddress;
+		return false;
+	}
+	tcp::endpoint ep(addr, m_config.port);
+	m_acceptor.open(ep.protocol(), ec);
+	if (!ec) {
+		m_acceptor.set_option(tcp::acceptor::reuse_address(true), ec);
+	}
+	if (!ec) {
+		m_acceptor.bind(ep, ec);
+	}
+	if (!ec) {
+		m_acceptor.listen(asio::socket_base::max_listen_connections, ec);
+	}
+	if (ec) {
+		error = "listen on " + m_config.bindAddress + ":" + std::to_string(m_config.port) + " failed: " + ec.message();
+		return false;
+	}
+	m_port = m_acceptor.local_endpoint().port();
+	if (!addr.is_loopback() && !m_config.allowInsecureRemote) {
+		log::warn(
+		    "Listening on {} without TLS: non-loopback clients will be refused (set allowInsecureRemote only for trusted LANs)",
+		    m_config.bindAddress);
+	}
+	log::info("Server listening on {}:{}", m_config.bindAddress, m_port);
+	accept();
+	return true;
 }
 
-void Server::accept() {
-    acceptor_.async_accept([this](boost::system::error_code ec, tcp::socket socket) {
-        if (ec) {
-            if (ec != asio::error::operation_aborted) {
-                log::warn("accept failed: {}", ec.message());
-            }
-            if (acceptor_.is_open()) {
-                accept();
-            }
-            return;
-        }
-        auto conn = std::make_shared<Connection>(std::move(socket));
-        if (!conn->isLoopback() && !config_.allowInsecureRemote) {
-            log::warn("Refused plaintext connection from {} (TLS not configured)", conn->remoteAddress());
-            boost::system::error_code ignored;
-        } else {
-            conn->setIdleTimeout(std::chrono::seconds(config_.idleTimeoutSec));
-            log::info("Connection from {}", conn->remoteAddress());
-            auto session = std::make_shared<Session>(conn, game_, accounts_, workers_);
-            std::erase_if(sessions_, [](auto& w) { return w.expired(); });
-            sessions_.push_back(session);
-            session->start();
-        }
-        accept();
-    });
+void Server::accept()
+{
+	m_acceptor.async_accept([this](boost::system::error_code ec, tcp::socket socket) {
+		if (ec) {
+			if (ec != asio::error::operation_aborted) {
+				log::warn("accept failed: {}", ec.message());
+			}
+			if (m_acceptor.is_open()) {
+				accept();
+			}
+			return;
+		}
+		auto conn = std::make_shared<Connection>(std::move(socket));
+		if (!conn->isLoopback() && !m_config.allowInsecureRemote) {
+			log::warn("Refused plaintext connection from {} (TLS not configured)", conn->remoteAddress());
+			boost::system::error_code ignored;
+		} else {
+			conn->setIdleTimeout(std::chrono::seconds(m_config.idleTimeoutSec));
+			log::info("Connection from {}", conn->remoteAddress());
+			auto session = std::make_shared<Session>(conn, m_game, m_accounts, m_workers);
+			std::erase_if(m_sessions, [](auto& w) { return w.expired(); });
+			m_sessions.push_back(session);
+			session->start();
+		}
+		accept();
+	});
 }
 
-void Server::stop() {
-    boost::system::error_code ec;
-    acceptor_.close(ec);
-    for (auto& w : sessions_) {
-        if (auto s = w.lock()) {
-            s->connection()->close("server stopping");
-        }
-    }
-    sessions_.clear();
+void Server::stop()
+{
+	boost::system::error_code ec;
+	m_acceptor.close(ec);
+	for (auto& w : m_sessions) {
+		if (auto s = w.lock()) {
+			s->connection()->close("server stopping");
+		}
+	}
+	m_sessions.clear();
 }
 
-}  // namespace g2d
+} // namespace g2d

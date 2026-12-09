@@ -1,8 +1,8 @@
 #pragma once
+#include "Map/Map.h"
+
 #include <filesystem>
 #include <string>
-
-#include "Map/Map.h"
 
 namespace g2d {
 
@@ -16,4 +16,4 @@ bool saveMap(const std::filesystem::path& path, const Map& map, std::string& err
 nlohmann::json itemToJson(const Item& item);
 bool itemFromJson(const nlohmann::json& j, Item& item, std::string& error);
 
-}  // namespace g2d
+} // namespace g2d

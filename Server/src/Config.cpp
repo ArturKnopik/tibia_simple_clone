@@ -1,43 +1,103 @@
 #include "Config.h"
 
-#include <fstream>
-#include <nlohmann/json.hpp>
+#define SOL_ALL_SAFETIES_ON 1
+#define SOL_LUAJIT 1
+#include <algorithm>
+#include <sol/sol.hpp>
 
 namespace g2d {
 
-bool ServerConfig::load(const std::filesystem::path& file, std::string& error) {
-    std::ifstream in(file);
-    if (!in) {
-        error = "config not found: " + file.string();
-        return false;
-    }
-    auto j = nlohmann::json::parse(in, nullptr, false, true);
-    if (j.is_discarded() || !j.is_object()) {
-        error = "invalid config JSON";
-        return false;
-    }
-    try {
-        bindAddress = j.value("bindAddress", bindAddress);
-        port = j.value("port", port);
-        accountsFile = j.value("accountsFile", accountsFile);
-        playersDir = j.value("playersDir", playersDir);
-        itemsFile = j.value("itemsFile", itemsFile);
-        maps = j.value("maps", maps);
-        startMap = j.value("startMap", startMap);
-        luaDir = j.value("luaDir", luaDir);
-        monstersFile = j.value("monstersFile", monstersFile);
-        spawnsFile = j.value("spawnsFile", spawnsFile);
-        spawnMonsters = j.value("spawnMonsters", spawnMonsters);
-        allowInsecureRemote = j.value("allowInsecureRemote", allowInsecureRemote);
-        playerStepMs = std::clamp(j.value("playerStepMs", playerStepMs), 50, 2000);
-        idleTimeoutSec = std::max(5, j.value("idleTimeoutSec", idleTimeoutSec));
-        maxPlayers = std::max(1, j.value("maxPlayers", maxPlayers));
-        maxLoginAttempts = std::max(1, j.value("maxLoginAttempts", maxLoginAttempts));
-    } catch (const std::exception& e) {
-        error = std::string("config: ") + e.what();
-        return false;
-    }
-    return true;
+namespace {
+
+template <class T>
+T number(const sol::state& lua, const char* key, T fallback, T lo, T hi)
+{
+	const sol::optional<double> value = lua[key];
+	return value ? T(std::clamp(*value, double(lo), double(hi))) : fallback;
 }
 
-}  // namespace g2d
+std::string text(const sol::state& lua, const char* key, const std::string& fallback)
+{
+	const sol::optional<std::string> value = lua[key];
+	return value ? *value : fallback;
+}
+
+bool flag(const sol::state& lua, const char* key, bool fallback)
+{
+	const sol::optional<bool> value = lua[key];
+	return value ? *value : fallback;
+}
+
+void readEffects(const sol::state& lua, EngineEffects& effects)
+{
+	const sol::optional<sol::table> table = lua["effects"];
+	if (!table) {
+		return;
+	}
+	const auto read = [&](const char* key, std::string& out) { out = table->get_or<std::string>(key, out); };
+	read("login", effects.login);
+	read("logout", effects.logout);
+	read("teleportFrom", effects.teleportFrom);
+	read("teleportTo", effects.teleportTo);
+	read("hit", effects.hit);
+	read("block", effects.block);
+	read("death", effects.death);
+	read("levelUp", effects.levelUp);
+}
+
+void readStarterItems(const sol::state& lua, std::vector<StarterItem>& items)
+{
+	const sol::optional<sol::table> table = lua["starterItems"];
+	if (!table) {
+		return;
+	}
+	items.clear();
+	for (const auto& [key, value] : *table) {
+		const sol::table entry = value.as<sol::table>();
+		const int id = entry.get_or("id", 0), count = entry.get_or("count", 1);
+		if (id <= 0 || id > 0xFFFF) {
+			throw std::runtime_error("starterItems: invalid item id");
+		}
+		items.push_back({uint16_t(id), uint16_t(std::clamp(count, 1, 0xFFFF))});
+	}
+}
+
+} // namespace
+
+bool ServerConfig::load(const std::filesystem::path& file, std::string& error)
+{
+	sol::state lua; // no libraries: the config only assigns values
+	const sol::protected_function_result result =
+	    lua.safe_script_file(file.string(), sol::script_pass_on_error, sol::load_mode::text);
+	if (!result.valid()) {
+		const sol::error e = result;
+		error = "config " + file.string() + ": " + e.what();
+		return false;
+	}
+	try {
+		bindAddress = text(lua, "bindAddress", bindAddress);
+		port = number<uint16_t>(lua, "port", port, 0, 65535);
+		accountsFile = text(lua, "accountsFile", accountsFile);
+		playersDir = text(lua, "playersDir", playersDir);
+		itemsFile = text(lua, "itemsFile", itemsFile);
+		assetsFile = text(lua, "assetsFile", assetsFile);
+		map = text(lua, "map", map);
+		luaDir = text(lua, "luaDir", luaDir);
+		spawnMonsters = flag(lua, "spawnMonsters", spawnMonsters);
+		allowInsecureRemote = flag(lua, "allowInsecureRemote", allowInsecureRemote);
+		playerStepMs = number(lua, "playerStepMs", playerStepMs, 50, 2000);
+		idleTimeoutSec = number(lua, "idleTimeoutSec", idleTimeoutSec, 5, 86400);
+		maxPlayers = number(lua, "maxPlayers", maxPlayers, 1, 100000);
+		maxLoginAttempts = number(lua, "maxLoginAttempts", maxLoginAttempts, 1, 100);
+		chunkUnloadDelaySec = number(lua, "chunkUnloadDelaySec", chunkUnloadDelaySec, 1, 86400);
+		monsterLeashDistance = number(lua, "monsterLeashDistance", monsterLeashDistance, 1, 1000);
+		readStarterItems(lua, starterItems);
+		readEffects(lua, effects);
+	} catch (const std::exception& e) {
+		error = "config " + file.string() + ": " + e.what();
+		return false;
+	}
+	return true;
+}
+
+} // namespace g2d
