@@ -17,7 +17,7 @@ class Game;
 class Session final : public ClientSink, public std::enable_shared_from_this<Session>
 {
 public:
-	Session(std::shared_ptr<Connection> conn, Game& game, const AccountStore& accounts,
+	Session(std::shared_ptr<Connection> connection, Game& game, const AccountStore& accounts,
 	        boost::asio::thread_pool& workers);
 	~Session() override;
 
@@ -36,11 +36,11 @@ private:
 		Closed
 	};
 
-	void onMessage(std::vector<uint8_t>&& msg);
+	void onMessage(std::vector<uint8_t>&& messageBytes);
 	void onClose(const std::string& reason);
-	void handleLobbyMessage(ClientOp op, NetworkMessage& r);
-	void handleGameMessage(ClientOp op, NetworkMessage& r);
-	void handleLogin(NetworkMessage& r);
+	void handleLobbyMessage(ClientOp operation, NetworkMessage& incomingMessage);
+	void handleGameMessage(ClientOp operation, NetworkMessage& incomingMessage);
+	void handleLogin(NetworkMessage& incomingMessage);
 	void loginResult(std::optional<Account> account);
 	void handleEnterWorld();
 	bool rateLimited();

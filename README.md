@@ -204,7 +204,7 @@ tools/         gen_assets.py, gen_maps.py (regenerate placeholder art and test m
   only wires them to the game. Gui widgets (`ItemSlot`, `ItemGrid`, ...) also live in one file each.
 * **Unbounded world + chunks:** a map is one logical world (x/y over the whole uint16 range, no width/height).
   Tiles live in 32x32 chunks (all floors) loaded on demand from the map file and unloaded after
-  `chunkUnloadDelaySec` without players nearby; chunks listed in `permanentChunks` (editor: key K) never unload.
+  `chunkUnloadDelaySeconds` without players nearby; chunks listed in `permanentChunks` (editor: key K) never unload.
   Lua: `Game.setChunkPermanent/isChunkPermanent/isChunkLoaded`.
 * **Scheduler (`shared/Core/Scheduler`):** delayed, cancellable tasks run by the game tick (corpse decay,
   Lua `addEvent`/`stopEvent`).

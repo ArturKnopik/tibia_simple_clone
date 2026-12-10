@@ -40,9 +40,9 @@ bool Game::init(std::string& error)
 	if (!loadWorldMap(error)) {
 		return false;
 	}
-	std::error_code ec;
-	std::filesystem::create_directories(m_config.resolve(m_config.playersDir), ec);
-	m_scripts->load(m_config.resolve(m_config.luaDir));
+	std::error_code errorCode;
+	std::filesystem::create_directories(m_config.resolve(m_config.playersDirectory), errorCode);
+	m_scripts->load(m_config.resolve(m_config.luaDirectory));
 	log::info("Scripts registered {} monster types and {} spawns", m_monsterTypes.size(), m_spawns.size());
 	return true;
 }
@@ -57,15 +57,15 @@ bool Game::loadWorldMap(std::string& error)
 	log::info("Loaded world map '{}' ({} chunks, {} tiles, {} permanent chunks) from {}", g_map.name,
 	          g_map.loadedChunkCount(), g_map.tileCount(), g_map.permanentChunks().size(), m_config.map);
 	// validate transitions so broken map data is reported at startup
-	g_map.forEachTile([&](const Tile& t) {
-		for (auto& it : t.items()) {
-			if (!it.transition) {
+	g_map.forEachTile([&](const Tile& sourceTile) {
+		for (auto& item : sourceTile.items()) {
+			if (!item.transition) {
 				continue;
 			}
-			const Tile* dt = g_map.getTile(it.transition->dest);
-			if (!dt || !dt->isWalkable(m_items)) {
-				log::warn("Map {}: transition target {} is not walkable", t.position().str(),
-				          it.transition->dest.str());
+			const Tile* targetTile = g_map.getTile(item.transition->destination);
+			if (!targetTile || !targetTile->isWalkable(m_items)) {
+				log::warn("Map {}: transition target {} is not walkable", sourceTile.position().str(),
+				          item.transition->destination.str());
 			}
 		}
 	});
@@ -106,10 +106,10 @@ void Game::shutdown()
 	m_running = false;
 	m_tickTimer.cancel();
 	m_scheduler.clear();
-	for (Player* p : players()) {
-		savePlayer(*p);
-		if (p->sink) {
-			p->sink->kick("Server shutting down");
+	for (Player* player : players()) {
+		savePlayer(*player);
+		if (player->sink) {
+			player->sink->kick("Server shutting down");
 		}
 	}
 }
@@ -120,8 +120,8 @@ void Game::scheduleTick()
 		return;
 	}
 	m_tickTimer.expires_after(TICK);
-	m_tickTimer.async_wait([this](boost::system::error_code ec) {
-		if (ec || !m_running) {
+	m_tickTimer.async_wait([this](boost::system::error_code errorCode) {
+		if (errorCode || !m_running) {
 			return;
 		}
 		tick();
@@ -131,120 +131,121 @@ void Game::scheduleTick()
 
 void Game::tick()
 {
-	const auto t = now();
-	processFloorSteps(t);
-	processPendingWalks(t);
-	for (Player* p : players()) {
-		playerCombat(*p, t);
+	const auto currentTime = now();
+	processFloorSteps(currentTime);
+	processPendingWalks(currentTime);
+	for (Player* player : players()) {
+		playerCombat(*player, currentTime);
 	}
-	thinkMonsters(t);
-	if (t >= m_nextSpawnCheck) {
-		m_nextSpawnCheck = t + std::chrono::seconds(1);
-		updateSpawns(t);
-		updateChunks(t);
+	thinkMonsters(currentTime);
+	if (currentTime >= m_nextSpawnCheck) {
+		m_nextSpawnCheck = currentTime + std::chrono::seconds(1);
+		updateSpawns(currentTime);
+		updateChunks(currentTime);
 	}
-	thinkNpcs(t);
-	thinkCreatureEvents(t);
-	m_scripts->onGlobalThink(t);
-	m_scheduler.runDue(t);
+	thinkNpcs(currentTime);
+	thinkCreatureEvents(currentTime);
+	m_scripts->onGlobalThink(currentTime);
+	m_scheduler.runDue(currentTime);
 }
 
 // Floor steps (stairs, holes) start once the walk onto the stairs tile has been animated.
-void Game::processFloorSteps(TimePoint t)
+void Game::processFloorSteps(TimePoint now)
 {
 	std::vector<uint32_t> ids;
-	for (auto& [id, c] : m_creatures) {
-		if (c->pendingFloorStep) {
+	for (auto& [id, creature] : m_creatures) {
+		if (creature->pendingFloorStep) {
 			ids.push_back(id);
 		}
 	}
 	std::sort(ids.begin(), ids.end());
 	for (uint32_t id : ids) {
-		Creature* c = getCreature(id);
-		if (!c || !c->pendingFloorStep || t < c->nextStepAt) {
+		Creature* creature = getCreature(id);
+		if (!creature || !creature->pendingFloorStep || now < creature->nextStepAt) {
 			continue;
 		}
-		const auto [expected, dest] = *c->pendingFloorStep;
-		c->pendingFloorStep.reset();
-		if (c->pos != expected) {
+		const auto [expected, destination] = *creature->pendingFloorStep;
+		creature->pendingFloorStep.reset();
+		if (creature->position != expected) {
 			continue; // moved by a script meanwhile
 		}
-		if (!floorStep(*c, dest) && c->isPlayer()) {
-			sendTextMessage(static_cast<Player&>(*c), "The passage is blocked.", MessageType::Warning);
+		if (!floorStep(*creature, destination) && creature->isPlayer()) {
+			sendTextMessage(static_cast<Player&>(*creature), "The passage is blocked.", MessageType::Warning);
 		}
 	}
 }
 
 // Keeps the chunks around every player alive and frees the rest after the configured idle time.
-void Game::updateChunks(TimePoint t)
+void Game::updateChunks(TimePoint now)
 {
 	for (Player* player : players()) {
 		// the client view plus the perspective offset of other floors and one chunk of look-ahead
 		constexpr int KEEP_MARGIN = MAX_Z + Map::CHUNK_SIZE;
-		g_map.markChunksActive(
-		    int(player->pos.x) - VIEW_LEFT - KEEP_MARGIN, int(player->pos.y) - VIEW_TOP - KEEP_MARGIN,
-		    int(player->pos.x) + VIEW_RIGHT + KEEP_MARGIN, int(player->pos.y) + VIEW_BOTTOM + KEEP_MARGIN, t);
+		g_map.markChunksActive(int(player->position.x) - VIEW_LEFT - KEEP_MARGIN,
+		                       int(player->position.y) - VIEW_TOP - KEEP_MARGIN,
+		                       int(player->position.x) + VIEW_RIGHT + KEEP_MARGIN,
+		                       int(player->position.y) + VIEW_BOTTOM + KEEP_MARGIN, now);
 	}
-	if (const size_t unloaded = g_map.unloadIdleChunks(t, std::chrono::seconds(m_config.chunkUnloadDelaySec))) {
+	if (const size_t unloaded = g_map.unloadIdleChunks(now, std::chrono::seconds(m_config.chunkUnloadDelaySeconds))) {
 		log::debug("Unloaded {} idle chunks ({} still loaded)", unloaded, g_map.loadedChunkCount());
 	}
 }
 
 // A walk key pressed during the previous step is executed as soon as the step ends.
-void Game::processPendingWalks(TimePoint t)
+void Game::processPendingWalks(TimePoint now)
 {
-	for (Player* p : players()) {
-		if (p->pendingWalk && t >= p->nextStepAt && !p->pendingFloorStep) {
-			const Direction d = *p->pendingWalk;
-			p->pendingWalk.reset();
-			playerWalk(p->id(), d);
+	for (Player* player : players()) {
+		if (player->pendingWalk && now >= player->nextStepAt && !player->pendingFloorStep) {
+			const Direction direction = *player->pendingWalk;
+			player->pendingWalk.reset();
+			playerWalk(player->id(), direction);
 		}
 	}
 }
 
 // AI (targeting, path finding, Lua think) runs only for creatures some player can see: units nobody watches
 // keep their state until a player comes close again.
-bool Game::isSeenByAnyPlayer(const Creature& c) { return !spectators(c.pos).empty(); }
+bool Game::isSeenByAnyPlayer(const Creature& creature) { return !spectators(creature.position).empty(); }
 
-void Game::thinkMonsters(TimePoint t)
+void Game::thinkMonsters(TimePoint now)
 {
 	for (uint32_t id : monsterIds()) {
-		Creature* c = getCreature(id);
-		if (c && c->isMonster() && isSeenByAnyPlayer(*c)) {
-			monsterThink(static_cast<Monster&>(*c), t);
+		Creature* creature = getCreature(id);
+		if (creature && creature->isMonster() && isSeenByAnyPlayer(*creature)) {
+			monsterThink(static_cast<Monster&>(*creature), now);
 		}
 	}
 }
 
-void Game::thinkNpcs(TimePoint t)
+void Game::thinkNpcs(TimePoint now)
 {
 	for (uint32_t id : npcIds()) {
-		Creature* c = getCreature(id);
-		if (!c || !c->isNpc()) {
+		Creature* creature = getCreature(id);
+		if (!creature || !creature->isNpc()) {
 			continue;
 		}
-		auto* n = static_cast<Npc*>(c);
-		if (t >= n->nextThinkAt && isSeenByAnyPlayer(*n)) {
-			n->nextThinkAt = t + NPC_THINK_INTERVAL;
-			m_scripts->onNpcThink(*n);
+		auto* npc = static_cast<Npc*>(creature);
+		if (now >= npc->nextThinkAt && isSeenByAnyPlayer(*npc)) {
+			npc->nextThinkAt = now + NPC_THINK_INTERVAL;
+			m_scripts->onNpcThink(*npc);
 		}
 	}
 }
 
 // "think" creature events of creatures that registered any event, once per second.
-void Game::thinkCreatureEvents(TimePoint t)
+void Game::thinkCreatureEvents(TimePoint now)
 {
 	std::vector<uint32_t> ids;
-	for (auto& [id, c] : m_creatures) {
-		if (!c->events.empty() && t >= c->nextEventThinkAt) {
+	for (auto& [id, creature] : m_creatures) {
+		if (!creature->events.empty() && now >= creature->nextEventThinkAt) {
 			ids.push_back(id);
 		}
 	}
 	std::sort(ids.begin(), ids.end());
 	for (uint32_t id : ids) {
-		if (Creature* c = getCreature(id)) {
-			c->nextEventThinkAt = t + CREATURE_EVENT_THINK_INTERVAL;
-			m_scripts->onThink(*c, int(CREATURE_EVENT_THINK_INTERVAL.count()));
+		if (Creature* creature = getCreature(id)) {
+			creature->nextEventThinkAt = now + CREATURE_EVENT_THINK_INTERVAL;
+			m_scripts->onThink(*creature, int(CREATURE_EVENT_THINK_INTERVAL.count()));
 		}
 	}
 }
@@ -254,11 +255,11 @@ void Game::thinkCreatureEvents(TimePoint t)
 bool Game::claimAccount(const std::string& login) { return m_onlineAccounts.insert(login).second; }
 void Game::releaseAccount(const std::string& login) { m_onlineAccounts.erase(login); }
 
-void Game::giveStarterItems(Player& p)
+void Game::giveStarterItems(Player& player)
 {
 	for (const StarterItem& starter : m_config.starterItems) {
 		if (m_items.get(starter.id) && starter.count > 0) {
-			p.inventory.add(Item(starter.id, starter.count), m_items);
+			player.inventory.add(Item(starter.id, starter.count), m_items);
 		}
 	}
 }
@@ -273,15 +274,15 @@ Player* Game::enterWorld(std::shared_ptr<ClientSink> sink, const Account& accoun
 		error = "Character is already online.";
 		return nullptr;
 	}
-	auto p = createPlayer(std::move(sink), account);
-	const auto pos = findEnterPosition(*p);
-	if (!pos) {
+	auto player = createPlayer(std::move(sink), account);
+	const auto position = findEnterPosition(*player);
+	if (!position) {
 		error = "No free spawn position.";
 		return nullptr;
 	}
-	Player* raw = p.get();
-	m_creatures[raw->id()] = std::move(p);
-	placeCreature(*raw, *pos);
+	Player* raw = player.get();
+	m_creatures[raw->id()] = std::move(player);
+	placeCreature(*raw, *position);
 	announceEnterWorld(*raw);
 	m_scripts->onLogin(*raw);
 	return getPlayer(raw->id());
@@ -289,90 +290,90 @@ Player* Game::enterWorld(std::shared_ptr<ClientSink> sink, const Account& accoun
 
 std::unique_ptr<Player> Game::createPlayer(std::shared_ptr<ClientSink> sink, const Account& account)
 {
-	auto p = std::make_unique<Player>();
-	p->info.id = m_nextPlayerId++;
-	p->info.name = account.characterName;
-	p->info.type = CreatureType::Player;
-	p->info.outfit = account.outfit;
-	p->info.stepMs = static_cast<uint16_t>(m_config.playerStepMs);
-	p->sink = std::move(sink);
-	p->accountLogin = account.login;
-	return p;
+	auto player = std::make_unique<Player>();
+	player->info.id = m_nextPlayerId++;
+	player->info.name = account.characterName;
+	player->info.type = CreatureType::Player;
+	player->info.outfit = account.outfit;
+	player->info.stepMilliseconds = static_cast<uint16_t>(m_config.playerStepMilliseconds);
+	player->sink = std::move(sink);
+	player->accountLogin = account.login;
+	return player;
 }
 
 // Saved position if valid and free (or a free tile near it), else near the map spawn.
-std::optional<Position> Game::findEnterPosition(Player& p)
+std::optional<Position> Game::findEnterPosition(Player& player)
 {
-	const bool loaded = loadPlayer(p);
-	recalculateStats(p);
-	p.health = std::clamp(p.health, 1, p.maxHealth);
-	p.info.health = p.healthPercent();
-	if (!loaded || !Map::isValidPosition(p.pos)) {
-		p.pos = g_map.spawn;
+	const bool loaded = loadPlayer(player);
+	recalculateStats(player);
+	player.health = std::clamp(player.health, 1, player.maxHealth);
+	player.info.health = player.healthPercent();
+	if (!loaded || !Map::isValidPosition(player.position)) {
+		player.position = g_map.spawn;
 	}
-	if (auto free = findFreePosition(p.pos, 3)) {
+	if (auto free = findFreePosition(player.position, 3)) {
 		return free;
 	}
 	return findFreePosition(g_map.spawn, 6);
 }
 
-void Game::placeCreature(Creature& c, const Position& pos)
+void Game::placeCreature(Creature& creature, const Position& position)
 {
-	c.pos = pos;
-	c.placed = true;
-	g_map.getOrCreateTile(pos).addCreature(c.id());
-	g_map.indexCreature(c.id(), pos);
+	creature.position = position;
+	creature.placed = true;
+	g_map.getOrCreateTile(position).addCreature(creature.id());
+	g_map.indexCreature(creature.id(), position);
 }
 
 // EnterWorldResponse (sent by the game before the map), map, stats, and the spectators' view.
-void Game::announceEnterWorld(Player& p)
+void Game::announceEnterWorld(Player& player)
 {
-	auto w = message(ServerOp::EnterWorldResponse);
-	w.addByte(1);
-	w.addString("");
-	w.add<uint32_t>(p.id());
-	w.addString(g_map.id);
-	w.addString(g_map.name);
-	p.send(std::move(w));
-	sendFullMap(p, ServerOp::MapDescription);
-	sendPlayerStats(p);
-	sendInventory(p);
-	sendEquipment(p);
-	for (Player* s : spectators(p.pos)) {
-		if (s != &p) {
-			sendCreatureAdd(*s, p);
+	auto outgoingMessage = message(ServerOp::EnterWorldResponse);
+	outgoingMessage.addByte(1);
+	outgoingMessage.addString("");
+	outgoingMessage.add<uint32_t>(player.id());
+	outgoingMessage.addString(g_map.id);
+	outgoingMessage.addString(g_map.name);
+	player.send(std::move(outgoingMessage));
+	sendFullMap(player, ServerOp::MapDescription);
+	sendPlayerStats(player);
+	sendInventory(player);
+	sendEquipment(player);
+	for (Player* spectator : spectators(player.position)) {
+		if (spectator != &player) {
+			sendCreatureAdd(*spectator, player);
 		}
 	}
-	sendEffect(p.pos, m_effects.login);
-	log::info("Player {} entered world at {}", p.name(), p.pos.str());
-	sendTextMessage(p, "Welcome to " + g_map.name + ", " + p.name() + "!", MessageType::Event);
+	sendEffect(player.position, m_effects.login);
+	log::info("Player {} entered world at {}", player.name(), player.position.str());
+	sendTextMessage(player, "Welcome to " + g_map.name + ", " + player.name() + "!", MessageType::Event);
 }
 
 void Game::leaveWorld(uint32_t playerId)
 {
-	Player* p = getPlayer(playerId);
-	if (!p) {
+	Player* player = getPlayer(playerId);
+	if (!player) {
 		return;
 	}
-	m_scripts->onLogout(*p);
-	p = getPlayer(playerId);
-	if (!p) {
+	m_scripts->onLogout(*player);
+	player = getPlayer(playerId);
+	if (!player) {
 		return;
 	}
-	savePlayer(*p);
+	savePlayer(*player);
 	clearTargetsOn(playerId);
-	for (Player* s : spectators(p->pos)) {
-		if (s != p) {
-			sendCreatureRemove(*s, *p);
+	for (Player* spectator : spectators(player->position)) {
+		if (spectator != player) {
+			sendCreatureRemove(*spectator, *player);
 		}
 	}
-	sendEffect(p->pos, m_effects.logout);
-	if (Tile* t = g_map.getTile(p->pos)) {
-		t->removeCreature(p->id());
+	sendEffect(player->position, m_effects.logout);
+	if (Tile* tile = g_map.getTile(player->position)) {
+		tile->removeCreature(player->id());
 	}
-	g_map.unindexCreature(p->id(), p->pos);
-	log::info("Player {} left the world", p->name());
-	p->sink.reset();
+	g_map.unindexCreature(player->id(), player->position);
+	log::info("Player {} left the world", player->name());
+	player->sink.reset();
 	m_creatures.erase(playerId);
 }
 
@@ -380,21 +381,21 @@ void Game::leaveWorld(uint32_t playerId)
 
 Creature* Game::getCreature(uint32_t id)
 {
-	auto it = m_creatures.find(id);
-	return it == m_creatures.end() ? nullptr : it->second.get();
+	auto found = m_creatures.find(id);
+	return found == m_creatures.end() ? nullptr : found->second.get();
 }
 
 Player* Game::getPlayer(uint32_t id)
 {
-	Creature* c = getCreature(id);
-	return c && c->isPlayer() ? static_cast<Player*>(c) : nullptr;
+	Creature* creature = getCreature(id);
+	return creature && creature->isPlayer() ? static_cast<Player*>(creature) : nullptr;
 }
 
 Player* Game::getPlayerByName(const std::string& name)
 {
-	for (auto& [id, c] : m_creatures) {
-		if (c->isPlayer() && c->name() == name) {
-			return static_cast<Player*>(c.get());
+	for (auto& [id, creature] : m_creatures) {
+		if (creature->isPlayer() && creature->name() == name) {
+			return static_cast<Player*>(creature.get());
 		}
 	}
 	return nullptr;
@@ -402,83 +403,104 @@ Player* Game::getPlayerByName(const std::string& name)
 
 std::vector<Player*> Game::players()
 {
-	std::vector<Player*> v;
-	for (auto& [id, c] : m_creatures) {
-		if (c->isPlayer()) {
-			v.push_back(static_cast<Player*>(c.get()));
+	std::vector<Player*> result;
+	for (auto& [id, creature] : m_creatures) {
+		if (creature->isPlayer()) {
+			result.push_back(static_cast<Player*>(creature.get()));
 		}
 	}
-	std::sort(v.begin(), v.end(), [](Player* a, Player* b) { return a->id() < b->id(); });
-	return v;
+	std::sort(result.begin(), result.end(), [](Player* first, Player* second) { return first->id() < second->id(); });
+	return result;
 }
 
 std::vector<uint32_t> Game::npcIds() const
 {
-	std::vector<uint32_t> v;
-	for (auto& [id, c] : m_creatures) {
-		if (c->isNpc()) {
-			v.push_back(id);
+	std::vector<uint32_t> result;
+	for (auto& [id, creature] : m_creatures) {
+		if (creature->isNpc()) {
+			result.push_back(id);
 		}
 	}
-	std::sort(v.begin(), v.end());
-	return v;
+	std::sort(result.begin(), result.end());
+	return result;
 }
 
 std::vector<uint32_t> Game::monsterIds() const
 {
-	std::vector<uint32_t> v;
-	for (auto& [id, c] : m_creatures) {
-		if (c->isMonster()) {
-			v.push_back(id);
+	std::vector<uint32_t> result;
+	for (auto& [id, creature] : m_creatures) {
+		if (creature->isMonster()) {
+			result.push_back(id);
 		}
 	}
-	std::sort(v.begin(), v.end());
-	return v;
+	std::sort(result.begin(), result.end());
+	return result;
 }
 
-std::function<const CreatureInfo*(uint32_t)> Game::creatureLookup()
+CreatureEncoder Game::creatureEncoder(Player& viewer)
 {
-	return [this](uint32_t id) -> const CreatureInfo* {
-		Creature* c = getCreature(id);
-		return c ? &c->info : nullptr;
-	};
+	return {[this](uint32_t id) -> const CreatureInfo* {
+		        Creature* creature = getCreature(id);
+		        return creature ? &creature->info : nullptr;
+	        },
+	        [this, &viewer](NetworkMessage& outgoingMessage, const CreatureInfo& creature) {
+		        writeCreatureFor(outgoingMessage, viewer, creature);
+	        }};
 }
 
-std::vector<Player*> Game::spectators(const Position& pos)
+void Game::writeCreatureFor(NetworkMessage& outgoingMessage, Player& viewer, const CreatureInfo& creature)
+{
+	if (viewer.knownCreatures.contains(creature.id)) {
+		writeCreature(outgoingMessage, creature, true);
+		return;
+	}
+	const uint32_t forget = viewer.knownCreatures.add(
+	    creature.id,
+	    [&](uint32_t id) {
+		    const Creature* known = getCreature(id);
+		    return !known || !canSee(viewer.position, known->position);
+	    },
+	    viewer.id());
+	writeCreature(outgoingMessage, creature, false, forget);
+}
+
+std::vector<Player*> Game::spectators(const Position& position)
 {
 	// A viewer up to 7 floors away (surface) sees with an offset of up to 7 tiles.
-	constexpr int M = 8;
+	constexpr int MAX_SEARCH_RADIUS = 8;
 	std::vector<Player*> out;
-	g_map.forEachCreatureIn(int(pos.x) - VIEW_RIGHT - M, int(pos.y) - VIEW_BOTTOM - M, int(pos.x) + VIEW_LEFT + M,
-	                        int(pos.y) + VIEW_TOP + M, 0, MAX_Z, [&](uint32_t id) {
-		                        Player* p = getPlayer(id);
-		                        if (p && canSee(p->pos, pos)) {
-			                        out.push_back(p);
+	g_map.forEachCreatureIn(int(position.x) - VIEW_RIGHT - MAX_SEARCH_RADIUS,
+	                        int(position.y) - VIEW_BOTTOM - MAX_SEARCH_RADIUS,
+	                        int(position.x) + VIEW_LEFT + MAX_SEARCH_RADIUS,
+	                        int(position.y) + VIEW_TOP + MAX_SEARCH_RADIUS, 0, MAX_Z, [&](uint32_t id) {
+		                        Player* player = getPlayer(id);
+		                        if (player && canSee(player->position, position)) {
+			                        out.push_back(player);
 		                        }
 	                        });
-	std::sort(out.begin(), out.end(), [](Player* a, Player* b) { return a->id() < b->id(); });
+	std::sort(out.begin(), out.end(), [](Player* first, Player* second) { return first->id() < second->id(); });
 	return out;
 }
 
 std::optional<Position> Game::findFreePosition(const Position& around, int radius)
 {
-	for (int r = 0; r <= radius; ++r) {
-		for (int dy = -r; dy <= r; ++dy) {
-			for (int dx = -r; dx <= r; ++dx) {
-				if (std::max(std::abs(dx), std::abs(dy)) != r) {
+	for (int ring = 0; ring <= radius; ++ring) {
+		for (int deltaY = -ring; deltaY <= ring; ++deltaY) {
+			for (int deltaX = -ring; deltaX <= ring; ++deltaX) {
+				if (std::max(std::abs(deltaX), std::abs(deltaY)) != ring) {
 					continue;
 				}
-				const int x = around.x + dx, y = around.y + dy;
+				const int x = around.x + deltaX, y = around.y + deltaY;
 				if (x < 0 || y < 0 || x > 0xFFFF || y > 0xFFFF) {
 					continue;
 				}
-				Position p{uint16_t(x), uint16_t(y), around.z};
-				if (!Map::isValidPosition(p)) {
+				Position position{uint16_t(x), uint16_t(y), around.z};
+				if (!Map::isValidPosition(position)) {
 					continue;
 				}
-				const Tile* t = g_map.getTile(p);
-				if (t && t->isFree(m_items)) {
-					return p;
+				const Tile* tile = g_map.getTile(position);
+				if (tile && tile->isFree(m_items)) {
+					return position;
 				}
 			}
 		}
@@ -488,84 +510,89 @@ std::optional<Position> Game::findFreePosition(const Position& around, int radiu
 
 // ---------------------------------------------------------------- outgoing helpers
 
-void Game::sendCreatureAdd(Player& to, const Creature& c)
+void Game::sendCreatureAdd(Player& to, const Creature& creature)
 {
-	auto w = message(ServerOp::CreatureAdd);
-	w.addPosition(c.pos);
-	writeCreature(w, c.info);
-	to.send(std::move(w));
+	auto outgoingMessage = message(ServerOp::CreatureAdd);
+	outgoingMessage.addPosition(creature.position);
+	writeCreatureFor(outgoingMessage, to, creature.info);
+	to.send(std::move(outgoingMessage));
 }
 
-void Game::sendCreatureRemove(Player& to, const Creature& c)
+void Game::sendCreatureRemove(Player& to, const Creature& creature)
 {
-	auto w = message(ServerOp::CreatureRemove);
-	w.add<uint32_t>(c.id());
-	to.send(std::move(w));
+	auto outgoingMessage = message(ServerOp::CreatureRemove);
+	outgoingMessage.add<uint32_t>(creature.id());
+	to.send(std::move(outgoingMessage));
 }
 
-void Game::sendFullMap(Player& p, ServerOp op)
+void Game::sendFullMap(Player& player, ServerOp operation)
 {
-	auto w = message(op);
-	w.addPosition(p.pos);
-	encodeArea(w, g_map, int(p.pos.x) - VIEW_LEFT, int(p.pos.y) - VIEW_TOP, p.pos.z, VIEW_W, VIEW_H, creatureLookup());
-	p.send(std::move(w));
+	auto outgoingMessage = message(operation);
+	outgoingMessage.addPosition(player.position);
+	encodeArea(outgoingMessage, g_map, int(player.position.x) - VIEW_LEFT, int(player.position.y) - VIEW_TOP,
+	           player.position.z, VIEW_WIDTH, VIEW_HEIGHT, creatureEncoder(player));
+	player.send(std::move(outgoingMessage));
 }
 
-void Game::sendMapSlice(Player& p, Direction dir)
+void Game::sendMapSlice(Player& player, Direction direction)
 {
-	int x0 = int(p.pos.x) - VIEW_LEFT, y0 = int(p.pos.y) - VIEW_TOP, areaW = VIEW_W, h = VIEW_H;
-	switch (dir) {
+	int originX = int(player.position.x) - VIEW_LEFT;
+	int originY = int(player.position.y) - VIEW_TOP;
+	int areaWidth = VIEW_WIDTH;
+	int areaHeight = VIEW_HEIGHT;
+	switch (direction) {
 		case Direction::North:
-			h = 1;
+			areaHeight = 1;
 			break;
 		case Direction::South:
-			y0 = int(p.pos.y) + VIEW_BOTTOM;
-			h = 1;
+			originY = int(player.position.y) + VIEW_BOTTOM;
+			areaHeight = 1;
 			break;
 		case Direction::East:
-			x0 = int(p.pos.x) + VIEW_RIGHT;
-			areaW = 1;
+			originX = int(player.position.x) + VIEW_RIGHT;
+			areaWidth = 1;
 			break;
 		case Direction::West:
-			areaW = 1;
+			areaWidth = 1;
 			break;
 	}
-	auto w = message(ServerOp::MapSlice);
-	w.addPosition(p.pos);
-	w.add<uint32_t>(static_cast<uint32_t>(x0));
-	w.add<uint32_t>(static_cast<uint32_t>(y0));
-	w.addByte(static_cast<uint8_t>(areaW));
-	w.addByte(static_cast<uint8_t>(h));
-	encodeArea(w, g_map, x0, y0, p.pos.z, areaW, h, creatureLookup());
-	p.send(std::move(w));
+	auto outgoingMessage = message(ServerOp::MapSlice);
+	outgoingMessage.addPosition(player.position);
+	outgoingMessage.add<uint32_t>(static_cast<uint32_t>(originX));
+	outgoingMessage.add<uint32_t>(static_cast<uint32_t>(originY));
+	outgoingMessage.addByte(static_cast<uint8_t>(areaWidth));
+	outgoingMessage.addByte(static_cast<uint8_t>(areaHeight));
+	encodeArea(outgoingMessage, g_map, originX, originY, player.position.z, areaWidth, areaHeight,
+	           creatureEncoder(player));
+	player.send(std::move(outgoingMessage));
 }
 
-void Game::sendTileUpdate(const Position& pos)
+void Game::sendTileUpdate(const Position& position)
 {
-	const Tile* t = g_map.getTile(pos);
-	for (Player* s : spectators(pos)) {
-		auto w = message(ServerOp::TileUpdate);
-		w.addPosition(pos);
-		if (t) {
-			writeTileContent(w, *t, creatureLookup());
+	const Tile* tile = g_map.getTile(position);
+	for (Player* spectator : spectators(position)) {
+		auto outgoingMessage = message(ServerOp::TileUpdate);
+		outgoingMessage.addPosition(position);
+		if (tile) {
+			writeTileContent(outgoingMessage, *tile, creatureEncoder(*spectator));
 		} else {
-			Tile empty(pos);
-			writeTileContent(w, empty, nullptr);
+			Tile empty(position);
+			writeTileContent(outgoingMessage, empty, {});
 		}
-		s->send(std::move(w));
+		spectator->send(std::move(outgoingMessage));
 	}
 }
 
-void Game::sendEffect(const Position& pos, std::optional<EffectId> effect)
+void Game::sendEffect(const Position& position, std::optional<EffectId> effect)
 {
 	if (!effect) {
 		return;
 	}
-	for (Player* s : spectators(pos)) {
-		auto w = message(ServerOp::MagicEffect);
-		w.addPosition(pos);
-		w.addByte(*effect);
-		s->send(std::move(w));
+	for (Player* spectator : spectators(position)) {
+		auto outgoingMessage = message(ServerOp::MagicEffect);
+		outgoingMessage.addPosition(position);
+		outgoingMessage.addByte(*effect);
+		spectator->send(std::move(outgoingMessage));
 	}
 }
 
@@ -573,176 +600,178 @@ void Game::sendDistanceEffect(const Position& from, const Position& to, MissileI
 {
 	std::vector<Player*> viewers = stepSpectators(from, to);
 	for (Player* viewer : viewers) {
-		auto w = message(ServerOp::DistanceEffect);
-		w.addPosition(from);
-		w.addPosition(to);
-		w.addByte(missile);
-		viewer->send(std::move(w));
+		auto outgoingMessage = message(ServerOp::DistanceEffect);
+		outgoingMessage.addPosition(from);
+		outgoingMessage.addPosition(to);
+		outgoingMessage.addByte(missile);
+		viewer->send(std::move(outgoingMessage));
 	}
 }
 
-void Game::sendTextMessage(Player& p, const std::string& text, MessageType type)
+void Game::sendTextMessage(Player& player, const std::string& text, MessageType type)
 {
-	auto w = message(ServerOp::TextMessage);
-	w.addByte(static_cast<uint8_t>(type));
-	w.addString(text.substr(0, 1024));
-	p.send(std::move(w));
+	auto outgoingMessage = message(ServerOp::TextMessage);
+	outgoingMessage.addByte(static_cast<uint8_t>(type));
+	outgoingMessage.addString(text.substr(0, 1024));
+	player.send(std::move(outgoingMessage));
 }
 
 void Game::broadcast(const std::string& text)
 {
-	for (Player* p : players()) {
-		sendTextMessage(*p, text, MessageType::Event);
+	for (Player* player : players()) {
+		sendTextMessage(*player, text, MessageType::Event);
 	}
 }
 
 // ---------------------------------------------------------------- movement
 
-void Game::moveCreature(Creature& c, const Position& newPos, MoveKind kind)
+void Game::moveCreature(Creature& creature, const Position& newPosition, MoveKind kind)
 {
-	const Position oldPos = c.pos;
+	const Position oldPosition = creature.position;
+	const std::vector<Player*> oldSpectators = spectators(oldPosition);
+	relocate(creature, newPosition);
 	if (kind == MoveKind::Teleport) {
-		const std::vector<Player*> oldSpecs = spectators(oldPos);
-		relocate(c, newPos);
-		announceTeleport(c, oldPos, oldSpecs);
+		announceTeleport(creature, oldPosition, oldSpectators);
 	} else {
-		relocate(c, newPos);
-		announceStep(c, oldPos, kind);
+		announceStep(creature, oldPosition, kind);
 	}
+	loseTargetsOutOfSight(creature, oldSpectators);
 }
 
-void Game::relocate(Creature& c, const Position& newPos)
+void Game::relocate(Creature& creature, const Position& newPosition)
 {
-	if (Tile* t = g_map.getTile(c.pos)) {
-		t->removeCreature(c.id());
+	if (Tile* tile = g_map.getTile(creature.position)) {
+		tile->removeCreature(creature.id());
 	}
-	g_map.unindexCreature(c.id(), c.pos);
-	c.pos = newPos;
-	g_map.getOrCreateTile(newPos).addCreature(c.id());
-	g_map.indexCreature(c.id(), newPos);
+	g_map.unindexCreature(creature.id(), creature.position);
+	creature.position = newPosition;
+	g_map.getOrCreateTile(newPosition).addCreature(creature.id());
+	g_map.indexCreature(creature.id(), newPosition);
 }
 
-void Game::sendCreatureMove(Player& to, const Creature& c, const Position& from)
+void Game::sendCreatureMove(Player& to, const Creature& creature, const Position& from)
 {
-	auto w = message(ServerOp::CreatureMove);
-	w.add<uint32_t>(c.id());
-	w.addPosition(from);
-	w.addPosition(c.pos);
-	w.addByte(uint8_t(c.info.dir));
-	w.add<uint16_t>(c.info.stepMs);
-	to.send(std::move(w));
+	auto outgoingMessage = message(ServerOp::CreatureMove);
+	outgoingMessage.add<uint32_t>(creature.id());
+	outgoingMessage.addPosition(from);
+	outgoingMessage.addPosition(creature.position);
+	outgoingMessage.addByte(uint8_t(creature.info.direction));
+	outgoingMessage.add<uint16_t>(creature.info.stepMilliseconds);
+	to.send(std::move(outgoingMessage));
 }
 
 // Players that see either end of a move (each once).
 std::vector<Player*> Game::stepSpectators(const Position& from, const Position& to)
 {
 	std::vector<Player*> all = spectators(from);
-	for (Player* p : spectators(to)) {
-		if (std::find(all.begin(), all.end(), p) == all.end()) {
-			all.push_back(p);
+	for (Player* player : spectators(to)) {
+		if (std::find(all.begin(), all.end(), player) == all.end()) {
+			all.push_back(player);
 		}
 	}
 	return all;
 }
 
 // Walk or floor step: animated move for those who see both ends, add/remove for the others.
-void Game::announceStep(Creature& c, const Position& oldPos, MoveKind kind)
+void Game::announceStep(Creature& creature, const Position& oldPosition, MoveKind kind)
 {
-	for (Player* s : stepSpectators(oldPos, c.pos)) {
-		if (s == &c) {
-			announceOwnStep(*s, oldPos, kind);
+	for (Player* spectator : stepSpectators(oldPosition, creature.position)) {
+		if (spectator == &creature) {
+			announceOwnStep(*spectator, oldPosition, kind);
 			continue;
 		}
-		const bool seeOld = canSee(s->pos, oldPos), seeNew = canSee(s->pos, c.pos);
+		const bool seeOld = canSee(spectator->position, oldPosition),
+		           seeNew = canSee(spectator->position, creature.position);
 		if (seeOld && seeNew) {
-			sendCreatureMove(*s, c, oldPos);
+			sendCreatureMove(*spectator, creature, oldPosition);
 		} else if (seeOld) {
-			sendCreatureRemove(*s, c);
+			sendCreatureRemove(*spectator, creature);
 		} else if (seeNew) {
-			sendCreatureAdd(*s, c);
+			sendCreatureAdd(*spectator, creature);
 		}
 	}
 }
 
 // The moving player gets the move plus the new map part (a whole floor after a floor step).
-void Game::announceOwnStep(Player& p, const Position& oldPos, MoveKind kind)
+void Game::announceOwnStep(Player& player, const Position& oldPosition, MoveKind kind)
 {
-	sendCreatureMove(p, p, oldPos);
+	sendCreatureMove(player, player, oldPosition);
 	if (kind == MoveKind::FloorStep) {
-		p.pendingWalk.reset();
-		sendFullMap(p, ServerOp::FloorChange);
+		player.pendingWalk.reset();
+		sendFullMap(player, ServerOp::FloorChange);
 	} else {
-		sendMapSlice(p, p.info.dir);
+		sendMapSlice(player, player.info.direction);
 	}
 }
 
-void Game::announceTeleport(Creature& c, const Position& oldPos, const std::vector<Player*>& oldSpecs)
+void Game::announceTeleport(Creature& creature, const Position& oldPosition, const std::vector<Player*>& oldSpectators)
 {
-	for (Player* s : oldSpecs) {
-		if (s != &c) {
-			sendCreatureRemove(*s, c);
+	for (Player* spectator : oldSpectators) {
+		if (spectator != &creature) {
+			sendCreatureRemove(*spectator, creature);
 		}
 	}
-	sendEffect(oldPos, m_effects.teleportFrom);
-	if (c.isPlayer()) {
-		sendTeleportedMap(static_cast<Player&>(c), oldPos);
+	sendEffect(oldPosition, m_effects.teleportFrom);
+	if (creature.isPlayer()) {
+		sendTeleportedMap(static_cast<Player&>(creature), oldPosition);
 	}
-	for (Player* s : spectators(c.pos)) {
-		if (s != &c) {
-			sendCreatureAdd(*s, c);
+	for (Player* spectator : spectators(creature.position)) {
+		if (spectator != &creature) {
+			sendCreatureAdd(*spectator, creature);
 		}
 	}
-	sendEffect(c.pos, m_effects.teleportTo);
+	sendEffect(creature.position, m_effects.teleportTo);
 }
 
-void Game::sendTeleportedMap(Player& p, const Position& oldPos)
+void Game::sendTeleportedMap(Player& player, const Position& oldPosition)
 {
-	p.pendingWalk.reset();
-	sendFullMap(p, oldPos.z != p.pos.z ? ServerOp::FloorChange : ServerOp::MapDescription);
+	player.pendingWalk.reset();
+	sendFullMap(player, oldPosition.z != player.position.z ? ServerOp::FloorChange : ServerOp::MapDescription);
 }
 
-bool Game::walkCreature(Creature& c, Direction dir)
+bool Game::walkCreature(Creature& creature, Direction direction)
 {
-	if (!c.placed) {
+	if (!creature.placed) {
 		return false;
 	}
-	const Position dest = c.pos.moved(dir);
-	const Tile* t = dest != c.pos && Map::isValidPosition(dest) ? g_map.getTile(dest) : nullptr;
-	bool ok = t && t->isFree(m_items);
-	if (ok && c.isNpc()) {
+	const Position destination = creature.position.moved(direction);
+	const Tile* tile =
+	    destination != creature.position && Map::isValidPosition(destination) ? g_map.getTile(destination) : nullptr;
+	bool ok = tile && tile->isFree(m_items);
+	if (ok && creature.isNpc()) {
 		// NPCs never use transitions and stay inside their wander area
-		auto& n = static_cast<Npc&>(c);
-		if (t->transitionItem() || std::abs(int(dest.x) - int(n.home.x)) > n.wanderRadius ||
-		    std::abs(int(dest.y) - int(n.home.y)) > n.wanderRadius) {
+		auto& npc = static_cast<Npc&>(creature);
+		if (tile->transitionItem() || std::abs(int(destination.x) - int(npc.home.x)) > npc.wanderRadius ||
+		    std::abs(int(destination.y) - int(npc.home.y)) > npc.wanderRadius) {
 			ok = false;
 		}
 	}
-	if (ok && c.isMonster() && (t->transitionItem() || isProtectionZone(dest))) {
+	if (ok && creature.isMonster() && (tile->transitionItem() || isProtectionZone(destination))) {
 		ok = false;
 	}
-	if (!ok || c.pendingFloorStep) {
+	if (!ok || creature.pendingFloorStep) {
 		return false;
 	}
-	const Position from = c.pos;
-	c.info.dir = dir;
-	moveCreature(c, dest, MoveKind::Step);
-	c.nextStepAt = now() + std::chrono::milliseconds(c.info.stepMs);
-	afterStep(c, from);
+	const Position from = creature.position;
+	creature.info.direction = direction;
+	moveCreature(creature, destination, MoveKind::Step);
+	creature.nextStepAt = now() + std::chrono::milliseconds(creature.info.stepMilliseconds);
+	afterStep(creature, from);
 	return true;
 }
 
-void Game::afterStep(Creature& c, const Position& from)
+void Game::afterStep(Creature& movedCreature, const Position& from)
 {
-	const uint32_t id = c.id();
-	const Position pos = c.pos;
-	if (c.isPlayer()) {
-		m_scripts->onMove(static_cast<Player&>(c), from, pos);
+	const uint32_t id = movedCreature.id();
+	const Position position = movedCreature.position;
+	if (movedCreature.isPlayer()) {
+		m_scripts->onMove(static_cast<Player&>(movedCreature), from, position);
 	}
-	Creature* cc = getCreature(id);
-	if (!cc || cc->pos != pos) {
+	Creature* creature = getCreature(id);
+	if (!creature || creature->position != position) {
 		return; // a script moved or removed it
 	}
-	const Tile* tile = g_map.getTile(pos);
+	const Tile* tile = g_map.getTile(position);
 	if (!tile) {
 		return;
 	}
@@ -754,153 +783,154 @@ void Game::afterStep(Creature& c, const Position& from)
 		}
 	}
 	for (const Item& item : stepItems) {
-		m_scripts->onStepIn(*cc, item, pos);
-		cc = getCreature(id);
-		if (!cc || cc->pos != pos) {
+		m_scripts->onStepIn(*creature, item, position);
+		creature = getCreature(id);
+		if (!creature || creature->position != position) {
 			return;
 		}
 	}
-	tile = g_map.getTile(pos);
-	if (const Item* ti = tile ? tile->transitionItem() : nullptr;
-	    ti && cc->isPlayer() && transitionTriggersOnStep(ti->transition->type)) {
-		const Transition tr = *ti->transition;
-		performTransition(static_cast<Player&>(*cc), tr, from, true);
+	tile = g_map.getTile(position);
+	if (const Item* transitionItem = tile ? tile->transitionItem() : nullptr;
+	    transitionItem && creature->isPlayer() && transitionTriggersOnStep(transitionItem->transition->type)) {
+		const Transition transition = *transitionItem->transition;
+		performTransition(static_cast<Player&>(*creature), transition, from, true);
 	}
 }
 
 // Stairs, holes and ladders move the creature like a normal step (walk animation, no teleport
 // effects); the client interpolates across floors using the perspective offset.
-static bool isFloorStepTransition(const Transition& t)
+static bool isFloorStepTransition(const Transition& transition)
 {
-	return t.type == TransitionType::Stairs || t.type == TransitionType::FloorChange ||
-	       t.type == TransitionType::Ladder;
+	return transition.type == TransitionType::Stairs || transition.type == TransitionType::FloorChange ||
+	       transition.type == TransitionType::Ladder;
 }
 
-bool Game::floorStep(Creature& c, const Position& dest)
+bool Game::floorStep(Creature& creature, const Position& destination)
 {
-	if (!c.placed || !Map::isValidPosition(dest)) {
+	if (!creature.placed || !Map::isValidPosition(destination)) {
 		return false;
 	}
-	auto free = findFreePosition(dest, 1);
+	auto free = findFreePosition(destination, 1);
 	if (!free) {
 		return false;
 	}
 	// perspective-adjusted distance: a floor up shifts the view by one tile; long jumps fall back to teleports
-	const Position from = c.pos;
-	const int dz = int(free->z) - int(c.pos.z);
-	const int ax = int(free->x) - int(c.pos.x) + dz, ay = int(free->y) - int(c.pos.y) + dz;
-	if (std::max(std::abs(ax), std::abs(ay)) > 2) {
-		moveCreature(c, *free, MoveKind::Teleport);
+	const Position from = creature.position;
+	const int deltaZ = int(free->z) - int(creature.position.z);
+	const int offsetX = int(free->x) - int(creature.position.x) + deltaZ,
+	          offsetY = int(free->y) - int(creature.position.y) + deltaZ;
+	if (std::max(std::abs(offsetX), std::abs(offsetY)) > 2) {
+		moveCreature(creature, *free, MoveKind::Teleport);
 	} else {
-		moveCreature(c, *free, MoveKind::FloorStep);
+		moveCreature(creature, *free, MoveKind::FloorStep);
 	}
-	c.nextStepAt = now() + std::chrono::milliseconds(c.info.stepMs);
-	if (c.isPlayer()) {
-		m_scripts->onMove(static_cast<Player&>(c), from, c.pos);
+	creature.nextStepAt = now() + std::chrono::milliseconds(creature.info.stepMilliseconds);
+	if (creature.isPlayer()) {
+		m_scripts->onMove(static_cast<Player&>(creature), from, creature.position);
 	}
 	return true;
 }
 
-bool Game::performTransition(Player& p, const Transition& t, const Position& from, bool deferred)
+bool Game::performTransition(Player& player, const Transition& transition, const Position& from, bool deferred)
 {
-	const uint32_t id = p.id();
-	if (!m_scripts->callbackTransition(p, t, from)) {
+	const uint32_t id = player.id();
+	if (!m_scripts->callbackTransition(player, transition, from)) {
 		return false;
 	}
-	Player* pp = getPlayer(id);
-	if (!pp) {
+	Player* livingPlayer = getPlayer(id);
+	if (!livingPlayer) {
 		return false;
 	}
-	if (isFloorStepTransition(t)) {
+	if (isFloorStepTransition(transition)) {
 		if (deferred) {
-			pp->pendingFloorStep = std::make_pair(pp->pos, t.dest);
+			livingPlayer->pendingFloorStep = std::make_pair(livingPlayer->position, transition.destination);
 			return true;
 		}
-		if (!floorStep(*pp, t.dest)) {
-			sendTextMessage(*pp, "The passage is blocked.", MessageType::Warning);
+		if (!floorStep(*livingPlayer, transition.destination)) {
+			sendTextMessage(*livingPlayer, "The passage is blocked.", MessageType::Warning);
 			return false;
 		}
 		return true;
 	}
-	if (!teleportCreature(*pp, t.dest)) {
-		sendTextMessage(*pp, "The passage is blocked.", MessageType::Warning);
+	if (!teleportCreature(*livingPlayer, transition.destination)) {
+		sendTextMessage(*livingPlayer, "The passage is blocked.", MessageType::Warning);
 		return false;
 	}
 	return true;
 }
 
-bool Game::teleportCreature(Creature& c, const Position& dest)
+bool Game::teleportCreature(Creature& creature, const Position& destination)
 {
-	if (!c.placed || !Map::isValidPosition(dest)) {
+	if (!creature.placed || !Map::isValidPosition(destination)) {
 		return false;
 	}
-	auto free = findFreePosition(dest, 2);
+	auto free = findFreePosition(destination, 2);
 	if (!free) {
 		return false;
 	}
-	c.pendingFloorStep.reset();
-	moveCreature(c, *free, MoveKind::Teleport);
-	c.nextStepAt = now() + std::chrono::milliseconds(c.info.stepMs);
+	creature.pendingFloorStep.reset();
+	moveCreature(creature, *free, MoveKind::Teleport);
+	creature.nextStepAt = now() + std::chrono::milliseconds(creature.info.stepMilliseconds);
 	return true;
 }
 
-void Game::turnCreature(Creature& c, Direction dir)
+void Game::turnCreature(Creature& creature, Direction direction)
 {
-	if (c.info.dir == dir) {
+	if (creature.info.direction == direction) {
 		return;
 	}
-	c.info.dir = dir;
-	for (Player* s : spectators(c.pos)) {
-		auto w = message(ServerOp::CreatureTurn);
-		w.add<uint32_t>(c.id());
-		w.addByte(uint8_t(dir));
-		s->send(std::move(w));
+	creature.info.direction = direction;
+	for (Player* spectator : spectators(creature.position)) {
+		auto outgoingMessage = message(ServerOp::CreatureTurn);
+		outgoingMessage.add<uint32_t>(creature.id());
+		outgoingMessage.addByte(uint8_t(direction));
+		spectator->send(std::move(outgoingMessage));
 	}
 }
 
-void Game::creatureSay(Creature& c, const std::string& text)
+void Game::creatureSay(Creature& creature, const std::string& text)
 {
-	for (Player* s : spectators(c.pos)) {
-		auto w = message(ServerOp::CreatureSay);
-		w.add<uint32_t>(c.id());
-		w.addString(c.name());
-		w.addPosition(c.pos);
-		w.addString(text);
-		s->send(std::move(w));
+	for (Player* spectator : spectators(creature.position)) {
+		auto outgoingMessage = message(ServerOp::CreatureSay);
+		outgoingMessage.add<uint32_t>(creature.id());
+		outgoingMessage.addString(creature.name());
+		outgoingMessage.addPosition(creature.position);
+		outgoingMessage.addString(text);
+		spectator->send(std::move(outgoingMessage));
 	}
 }
 
 // ---------------------------------------------------------------- player requests
 
-void Game::playerWalk(uint32_t playerId, Direction dir)
+void Game::playerWalk(uint32_t playerId, Direction direction)
 {
-	Player* p = getPlayer(playerId);
-	if (!p) {
+	Player* player = getPlayer(playerId);
+	if (!player) {
 		return;
 	}
-	if (now() < p->nextStepAt || p->pendingFloorStep) {
-		p->pendingWalk = dir; // queue a single step (walk queue of depth 1)
+	if (now() < player->nextStepAt || player->pendingFloorStep) {
+		player->pendingWalk = direction; // queue a single step (walk queue of depth 1)
 		return;
 	}
-	if (!walkCreature(*p, dir)) {
-		if ((p = getPlayer(playerId))) {
-			turnCreature(*p, dir);
-			auto w = message(ServerOp::CancelWalk);
-			w.addByte(uint8_t(p->info.dir));
-			p->send(std::move(w));
+	if (!walkCreature(*player, direction)) {
+		if ((player = getPlayer(playerId))) {
+			turnCreature(*player, direction);
+			auto outgoingMessage = message(ServerOp::CancelWalk);
+			outgoingMessage.addByte(uint8_t(player->info.direction));
+			player->send(std::move(outgoingMessage));
 		}
 	}
 }
 
-void Game::playerTurn(uint32_t playerId, Direction dir)
+void Game::playerTurn(uint32_t playerId, Direction direction)
 {
-	if (Player* p = getPlayer(playerId)) {
-		turnCreature(*p, dir);
+	if (Player* player = getPlayer(playerId)) {
+		turnCreature(*player, direction);
 	}
 }
 
 // "You see <name>. <description> (<attributes>)", passed through the onLook callbacks.
-std::string Game::lookText(Player& p, const Item& item, const std::optional<Position>& pos)
+std::string Game::lookText(Player& player, const Item& item, const std::optional<Position>& position)
 {
 	const ItemType* type = m_items.get(item.typeId);
 	std::string text = "You see " + (item.count > 1 ? std::to_string(item.count) + " " : std::string()) +
@@ -909,7 +939,7 @@ std::string Game::lookText(Player& p, const Item& item, const std::optional<Posi
 		text += " " + type->description;
 	}
 	if (type) {
-		const ItemAttributes& a = type->attributes;
+		const ItemAttributes& attributes = type->attributes;
 		std::string stats;
 		const auto add = [&](const char* label, int value) {
 			if (value != 0) {
@@ -917,133 +947,135 @@ std::string Game::lookText(Player& p, const Item& item, const std::optional<Posi
 				    (stats.empty() ? "" : ", ") + std::string(label) + (value > 0 ? " +" : " ") + std::to_string(value);
 			}
 		};
-		add("attack", a.attack);
-		add("defense", a.defense);
-		add("armor", a.armor);
-		add("health", a.maxHealth);
-		add("speed", a.speed);
-		if (a.slot) {
-			text += " It is worn on the " + std::string(equipSlotName(*a.slot)) +
+		add("attack", attributes.attack);
+		add("defense", attributes.defense);
+		add("armor", attributes.armor);
+		add("health", attributes.maxHealth);
+		add("speed", attributes.speed);
+		if (attributes.slot) {
+			text += " It is worn on the " + std::string(equipSlotName(*attributes.slot)) +
 			        (stats.empty() ? "." : " (" + stats + ").");
 		}
 	}
-	return m_scripts->callbackLook(p, item, pos, text);
+	return m_scripts->callbackLook(player, item, position, text);
 }
 
-void Game::playerUse(uint32_t playerId, const Position& pos)
+void Game::playerUse(uint32_t playerId, const Position& position)
 {
-	Player* p = getPlayer(playerId);
-	if (!p) {
+	Player* player = getPlayer(playerId);
+	if (!player) {
 		return;
 	}
-	if (!pos.isAdjacent(p->pos)) {
-		sendTextMessage(*p, "You are too far away.", MessageType::Warning);
+	if (!position.isAdjacent(player->position)) {
+		sendTextMessage(*player, "You are too far away.", MessageType::Warning);
 		return;
 	}
-	const Tile* t = g_map.getTile(pos);
-	if (!t || t->items().empty()) {
+	const Tile* tile = g_map.getTile(position);
+	if (!tile || tile->items().empty()) {
 		return;
 	}
-	if (pos != p->pos) {
-		turnCreature(*p, directionTo(p->pos, pos));
+	if (position != player->position) {
+		turnCreature(*player, directionTo(player->position, position));
 	}
-	if (const Item* ti = t->transitionItem(); ti && ti->transition->type == TransitionType::Ladder) {
-		const Transition tr = *ti->transition;
-		performTransition(*p, tr, p->pos, false);
+	if (const Item* transitionItem = tile->transitionItem();
+	    transitionItem && transitionItem->transition->type == TransitionType::Ladder) {
+		const Transition transition = *transitionItem->transition;
+		performTransition(*player, transition, player->position, false);
 		return;
 	}
 	// the item with an action id, else the top item
-	const Item* used = t->actionItem();
-	const Item item = used ? *used : t->items().back();
-	if (m_scripts->onUse(*p, item, pos, ItemLocation::world(pos, item.typeId))) {
+	const Item* used = tile->actionItem();
+	const Item item = used ? *used : tile->items().back();
+	if (m_scripts->onUse(*player, item, position, ItemLocation::world(position, item.typeId))) {
 		return;
 	}
-	if ((p = getPlayer(playerId))) {
-		sendTextMessage(*p, lookText(*p, t->items().back(), pos), MessageType::Look);
+	if ((player = getPlayer(playerId))) {
+		sendTextMessage(*player, lookText(*player, tile->items().back(), position), MessageType::Look);
 	}
 }
 
 void Game::playerSay(uint32_t playerId, const std::string& raw)
 {
-	Player* p = getPlayer(playerId);
-	if (!p) {
+	Player* player = getPlayer(playerId);
+	if (!player) {
 		return;
 	}
 	std::string text;
-	for (unsigned char ch : raw.substr(0, 255)) {
-		if (ch >= 32) {
-			text.push_back(char(ch));
+	for (unsigned char character : raw.substr(0, 255)) {
+		if (character >= 32) {
+			text.push_back(char(character));
 		}
 	}
 	if (text.empty()) {
 		return;
 	}
-	if (m_scripts->onSay(*p, text)) {
+	if (m_scripts->onSay(*player, text)) {
 		return;
 	}
-	if (!(p = getPlayer(playerId))) {
+	if (!(player = getPlayer(playerId))) {
 		return;
 	}
-	creatureSay(*p, text);
+	creatureSay(*player, text);
 	for (uint32_t id : npcIds()) {
-		auto* n = static_cast<Npc*>(getCreature(id));
-		p = getPlayer(playerId);
-		if (!n || !p || n->pos.z != p->pos.z) {
+		auto* npc = static_cast<Npc*>(getCreature(id));
+		player = getPlayer(playerId);
+		if (!npc || !player || npc->position.z != player->position.z) {
 			continue;
 		}
-		if (std::max(std::abs(int(n->pos.x) - int(p->pos.x)), std::abs(int(n->pos.y) - int(p->pos.y))) <= 3) {
-			m_scripts->onNpcHear(*n, *p, text);
+		if (std::max(std::abs(int(npc->position.x) - int(player->position.x)),
+		             std::abs(int(npc->position.y) - int(player->position.y))) <= 3) {
+			m_scripts->onNpcHear(*npc, *player, text);
 		}
 	}
 }
 
 // ---------------------------------------------------------------- npcs / creatures
 
-Npc* Game::createNpc(const std::string& name, uint16_t outfit, const Position& pos)
+Npc* Game::createNpc(const std::string& name, uint16_t outfit, const Position& position)
 {
-	auto free = findFreePosition(pos, 2);
+	auto free = findFreePosition(position, 2);
 	if (!free) {
 		return nullptr;
 	}
-	auto n = std::make_unique<Npc>();
-	n->info.id = m_nextNpcId++;
-	n->info.name = name.substr(0, 32);
-	n->info.type = CreatureType::Npc;
-	n->info.outfit = outfit;
-	n->info.stepMs = 500;
-	n->home = *free;
-	Npc* raw = n.get();
-	m_creatures[raw->id()] = std::move(n);
+	auto npc = std::make_unique<Npc>();
+	npc->info.id = m_nextNpcId++;
+	npc->info.name = name.substr(0, 32);
+	npc->info.type = CreatureType::Npc;
+	npc->info.outfit = outfit;
+	npc->info.stepMilliseconds = 500;
+	npc->home = *free;
+	Npc* raw = npc.get();
+	m_creatures[raw->id()] = std::move(npc);
 	placeCreature(*raw, *free);
-	for (Player* s : spectators(raw->pos)) {
-		sendCreatureAdd(*s, *raw);
+	for (Player* spectator : spectators(raw->position)) {
+		sendCreatureAdd(*spectator, *raw);
 	}
 	return raw;
 }
 
 void Game::removeNpc(uint32_t id)
 {
-	Creature* c = getCreature(id);
-	if (c && c->isNpc()) {
+	Creature* creature = getCreature(id);
+	if (creature && creature->isNpc()) {
 		removeCreature(id);
 	}
 }
 
 void Game::removeCreature(uint32_t id)
 {
-	Creature* c = getCreature(id);
-	if (!c || c->isPlayer()) {
+	Creature* creature = getCreature(id);
+	if (!creature || creature->isPlayer()) {
 		return;
 	}
-	for (Player* s : spectators(c->pos)) {
-		sendCreatureRemove(*s, *c);
+	for (Player* spectator : spectators(creature->position)) {
+		sendCreatureRemove(*spectator, *creature);
 	}
-	if (Tile* t = g_map.getTile(c->pos)) {
-		t->removeCreature(id);
+	if (Tile* tile = g_map.getTile(creature->position)) {
+		tile->removeCreature(id);
 	}
-	g_map.unindexCreature(id, c->pos);
-	c->placed = false;
-	if (c->isNpc()) {
+	g_map.unindexCreature(id, creature->position);
+	creature->placed = false;
+	if (creature->isNpc()) {
 		m_scripts->onNpcRemoved(id);
 	}
 	clearTargetsOn(id);
@@ -1061,9 +1093,9 @@ bool Game::reloadScripts()
 	}
 	clearScriptData();
 	const bool ok = m_scripts->reload();
-	for (Player* p : players()) {
-		recalculateStats(*p);
-		sendPlayerStats(*p);
+	for (Player* player : players()) {
+		recalculateStats(*player);
+		sendPlayerStats(*player);
 	}
 	m_scripts->onStartup();
 	updateSpawns(now());

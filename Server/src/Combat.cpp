@@ -20,38 +20,38 @@ constexpr int HIT_CHANCE = 85;          // percent of attacks that are not misse
 constexpr int MAX_BLOCK_CHANCE = 75;    // defense never blocks more than this, in percent
 constexpr int CHASE_PATH_DISTANCE = 20; // how far the path search of a chasing monster may look
 
-static std::string lower(std::string s)
+static std::string lower(std::string text)
 {
-	for (char& c : s) {
-		c = char(std::tolower(static_cast<unsigned char>(c)));
+	for (char& character : text) {
+		character = char(std::tolower(static_cast<unsigned char>(character)));
 	}
-	return s;
+	return text;
 }
 
-static int chebyshev(const Position& a, const Position& b)
+static int chebyshev(const Position& from, const Position& to)
 {
-	return std::max(std::abs(int(a.x) - int(b.x)), std::abs(int(a.y) - int(b.y)));
+	return std::max(std::abs(int(from.x) - int(to.x)), std::abs(int(from.y) - int(to.y)));
 }
 
-int Game::random(int lo, int hi)
+int Game::random(int minimum, int maximum)
 {
-	if (hi <= lo) {
-		return lo;
+	if (maximum <= minimum) {
+		return minimum;
 	}
-	return std::uniform_int_distribution<int>(lo, hi)(m_random);
+	return std::uniform_int_distribution<int>(minimum, maximum)(m_random);
 }
 
 uint64_t Game::experienceForLevel(int level)
 {
 	// level 1: 0, 2: 100, 3: 300, 4: 600, 5: 1000 ...
-	const uint64_t l = uint64_t(std::max(1, level));
-	return 50 * (l - 1) * l;
+	const uint64_t levelValue = uint64_t(std::max(1, level));
+	return 50 * (levelValue - 1) * levelValue;
 }
 
-bool Game::isProtectionZone(const Position& pos) const
+bool Game::isProtectionZone(const Position& position) const
 {
-	const Tile* t = g_map.getTile(pos);
-	return t && (t->flags & TILE_PROTECTION_ZONE);
+	const Tile* tile = g_map.getTile(position);
+	return tile && (tile->flags & TILE_PROTECTION_ZONE);
 }
 
 // ---------------------------------------------------------------- monster types and spawns (registered by Lua)
@@ -77,8 +77,8 @@ bool Game::registerMonsterType(MonsterType type, std::string& error)
 
 const MonsterType* Game::monsterType(const std::string& name) const
 {
-	auto it = m_monsterTypes.find(lower(name));
-	return it == m_monsterTypes.end() ? nullptr : it->second.get();
+	auto found = m_monsterTypes.find(lower(name));
+	return found == m_monsterTypes.end() ? nullptr : found->second.get();
 }
 
 // A free tile in the spawn area (away from players after the initial fill), or nothing.
@@ -90,68 +90,68 @@ std::optional<Position> Game::spawnPosition(const Spawn& spawn, bool initial)
 		if (x < 0 || y < 0 || x > 0xFFFF || y > 0xFFFF) {
 			continue;
 		}
-		const Position p{uint16_t(x), uint16_t(y), spawn.center.z};
-		const Tile* tile = g_map.getTile(p);
-		if (!Map::isValidPosition(p) || !tile || !tile->isFree(m_items) || tile->transitionItem() ||
-		    isProtectionZone(p)) {
+		const Position position{uint16_t(x), uint16_t(y), spawn.center.z};
+		const Tile* tile = g_map.getTile(position);
+		if (!Map::isValidPosition(position) || !tile || !tile->isFree(m_items) || tile->transitionItem() ||
+		    isProtectionZone(position)) {
 			continue;
 		}
 		bool playerClose = false;
-		for (Player* pl : spectators(p)) {
-			if (pl->pos.z == p.z && chebyshev(pl->pos, p) <= 3) {
+		for (Player* player : spectators(position)) {
+			if (player->position.z == position.z && chebyshev(player->position, position) <= 3) {
 				playerClose = true;
 			}
 		}
 		if (!playerClose || initial) {
-			return p;
+			return position;
 		}
 	}
 	return std::nullopt;
 }
 
 // The first pass fills every spawn; afterwards one missing monster per spawn and respawn interval comes back.
-void Game::updateSpawns(Clock::time_point t)
+void Game::updateSpawns(Clock::time_point now)
 {
 	if (!m_config.spawnMonsters) {
 		return;
 	}
 	for (size_t i = 0; i < m_spawns.size(); ++i) {
-		Spawn& sp = m_spawns[i];
+		Spawn& spawn = m_spawns[i];
 		bool missing = false;
-		for (Spawn::Entry& entry : sp.monsters) {
+		for (Spawn::Entry& entry : spawn.monsters) {
 			std::erase_if(entry.alive, [&](uint32_t id) { return getCreature(id) == nullptr; });
 			missing = missing || int(entry.alive.size()) < entry.count;
 		}
-		if (!missing || t < sp.nextSpawnAt) {
+		if (!missing || now < spawn.nextSpawnAt) {
 			continue;
 		}
-		const bool initial = sp.nextSpawnAt == Clock::time_point{};
+		const bool initial = spawn.nextSpawnAt == Clock::time_point{};
 		int budget = initial ? INT32_MAX : 1;
-		for (Spawn::Entry& entry : sp.monsters) {
+		for (Spawn::Entry& entry : spawn.monsters) {
 			while (budget > 0 && int(entry.alive.size()) < entry.count) {
-				const auto pos = spawnPosition(sp, initial);
-				Monster* m = pos ? createMonster(entry.monster, *pos) : nullptr;
-				if (!m) {
+				const auto position = spawnPosition(spawn, initial);
+				Monster* monster = position ? createMonster(entry.monster, *position) : nullptr;
+				if (!monster) {
 					break;
 				}
-				m->spawnIndex = int(i);
-				m->home = sp.center;
-				m->wanderRadius = std::max(1, sp.radius);
-				entry.alive.push_back(m->id());
+				monster->spawnIndex = int(i);
+				monster->home = spawn.center;
+				monster->wanderRadius = std::max(1, spawn.radius);
+				entry.alive.push_back(monster->id());
 				--budget;
 			}
 		}
-		sp.nextSpawnAt = t + std::chrono::seconds(sp.respawnSec);
+		spawn.nextSpawnAt = now + std::chrono::seconds(spawn.respawnSeconds);
 	}
 }
 
-Monster* Game::createMonster(const std::string& typeName, const Position& pos)
+Monster* Game::createMonster(const std::string& typeName, const Position& position)
 {
 	const auto found = m_monsterTypes.find(lower(typeName));
 	if (found == m_monsterTypes.end()) {
 		return nullptr;
 	}
-	auto free = findFreePosition(pos, 2);
+	auto free = findFreePosition(position, 2);
 	if (!free) {
 		return nullptr;
 	}
@@ -162,8 +162,8 @@ Monster* Game::createMonster(const std::string& typeName, const Position& pos)
 	mon->info.name = type->name;
 	mon->info.type = CreatureType::Monster;
 	mon->info.outfit = type->outfit;
-	mon->info.stepMs = uint16_t(type->stepMs);
-	mon->info.dir = static_cast<Direction>(random(0, 3));
+	mon->info.stepMilliseconds = uint16_t(type->stepMilliseconds);
+	mon->info.direction = static_cast<Direction>(random(0, 3));
 	mon->health = mon->maxHealth = type->health;
 	mon->info.health = 100;
 	mon->home = *free;
@@ -172,84 +172,106 @@ Monster* Game::createMonster(const std::string& typeName, const Position& pos)
 	Monster* raw = mon.get();
 	m_creatures[raw->id()] = std::move(mon);
 	placeCreature(*raw, *free);
-	for (Player* s : spectators(raw->pos)) {
-		sendCreatureAdd(*s, *raw);
+	for (Player* spectator : spectators(raw->position)) {
+		sendCreatureAdd(*spectator, *raw);
 	}
 	return raw;
 }
 
 // ---------------------------------------------------------------- messages
 
-void Game::sendPlayerStats(Player& p)
+void Game::sendPlayerStats(Player& player)
 {
-	auto w = message(ServerOp::PlayerStats);
-	w.add<uint32_t>(uint32_t(std::max(0, p.health)));
-	w.add<uint32_t>(uint32_t(p.maxHealth));
-	w.add<uint16_t>(uint16_t(p.level));
-	w.add<uint64_t>(p.experience);
-	w.add<uint64_t>(experienceForLevel(p.level));
-	w.add<uint64_t>(experienceForLevel(p.level + 1));
-	const auto clamp16 = [](int v) { return uint16_t(int16_t(std::clamp(v, -32768, 32767))); };
-	w.add<uint16_t>(clamp16(p.bonus.attack));
-	w.add<uint16_t>(clamp16(p.bonus.defense));
-	w.add<uint16_t>(clamp16(p.level / 3 + p.bonus.armor));
-	w.add<uint16_t>(clamp16(p.bonus.speed));
-	p.send(std::move(w));
+	auto outgoingMessage = message(ServerOp::PlayerStats);
+	outgoingMessage.add<uint32_t>(uint32_t(std::max(0, player.health)));
+	outgoingMessage.add<uint32_t>(uint32_t(player.maxHealth));
+	outgoingMessage.add<uint16_t>(uint16_t(player.level));
+	outgoingMessage.add<uint64_t>(player.experience);
+	outgoingMessage.add<uint64_t>(experienceForLevel(player.level));
+	outgoingMessage.add<uint64_t>(experienceForLevel(player.level + 1));
+	const auto clamp16 = [](int value) { return uint16_t(int16_t(std::clamp(value, -32768, 32767))); };
+	outgoingMessage.add<uint16_t>(clamp16(player.bonus.attack));
+	outgoingMessage.add<uint16_t>(clamp16(player.bonus.defense));
+	outgoingMessage.add<uint16_t>(clamp16(player.level / 3 + player.bonus.armor));
+	outgoingMessage.add<uint16_t>(clamp16(player.bonus.speed));
+	player.send(std::move(outgoingMessage));
 }
 
-void Game::sendCreatureHealth(Creature& c)
+void Game::sendCreatureHealth(Creature& creature)
 {
-	for (Player* s : spectators(c.pos)) {
-		auto w = message(ServerOp::CreatureHealth);
-		w.add<uint32_t>(c.id());
-		w.addByte(c.info.health);
-		s->send(std::move(w));
+	for (Player* spectator : spectators(creature.position)) {
+		auto outgoingMessage = message(ServerOp::CreatureHealth);
+		outgoingMessage.add<uint32_t>(creature.id());
+		outgoingMessage.addByte(creature.info.health);
+		spectator->send(std::move(outgoingMessage));
 	}
 }
 
-void Game::sendAnimatedText(const Position& pos, TextColor color, const std::string& text)
+void Game::sendAnimatedText(const Position& position, TextColor color, const std::string& text)
 {
-	for (Player* s : spectators(pos)) {
-		auto w = message(ServerOp::AnimatedText);
-		w.addPosition(pos);
-		w.addByte(uint8_t(color));
-		w.addString(text.substr(0, 16));
-		s->send(std::move(w));
+	for (Player* spectator : spectators(position)) {
+		auto outgoingMessage = message(ServerOp::AnimatedText);
+		outgoingMessage.addPosition(position);
+		outgoingMessage.addByte(uint8_t(color));
+		outgoingMessage.addString(text.substr(0, 16));
+		spectator->send(std::move(outgoingMessage));
 	}
 }
 
-void Game::setAttackTarget(Creature& c, uint32_t targetId)
+void Game::setAttackTarget(Creature& creature, uint32_t targetId)
 {
-	if (c.attackTarget == targetId) {
+	if (creature.attackTarget == targetId) {
 		return;
 	}
-	c.attackTarget = targetId;
-	if (c.isPlayer()) {
-		auto w = message(ServerOp::AttackTarget);
-		w.add<uint32_t>(targetId);
-		static_cast<Player&>(c).send(std::move(w));
+	creature.attackTarget = targetId;
+	if (creature.isPlayer()) {
+		auto outgoingMessage = message(ServerOp::AttackTarget);
+		outgoingMessage.add<uint32_t>(targetId);
+		static_cast<Player&>(creature).send(std::move(outgoingMessage));
+	}
+}
+
+void Game::targetLost(Player& player)
+{
+	setAttackTarget(player, 0);
+	sendTextMessage(player, "Target lost.");
+}
+
+void Game::loseTargetsOutOfSight(Creature& moved, const std::vector<Player*>& oldSpectators)
+{
+	for (Player* spectator : oldSpectators) {
+		if (spectator != &moved && spectator->attackTarget == moved.id() &&
+		    !canSee(spectator->position, moved.position)) {
+			targetLost(*spectator);
+		}
+	}
+	if (moved.isPlayer() && moved.attackTarget) {
+		const Creature* target = getCreature(moved.attackTarget);
+		if (!target || !canSee(moved.position, target->position)) {
+			targetLost(static_cast<Player&>(moved));
+		}
 	}
 }
 
 void Game::clearTargetsOn(uint32_t id)
 {
-	for (auto& [cid, c] : m_creatures) {
-		if (c->attackTarget == id) {
-			setAttackTarget(*c, 0);
+	for (auto& [cid, creature] : m_creatures) {
+		if (creature->attackTarget == id) {
+			setAttackTarget(*creature, 0);
 		}
 	}
 }
 
 // ---------------------------------------------------------------- health / experience
 
-void Game::changeHealth(Creature& c, Creature* source, int delta)
+void Game::changeHealth(Creature& creature, Creature* source, int delta)
 {
-	if (c.isNpc() || c.isDead() || delta == 0) {
+	if (creature.isNpc() || creature.isDead() || delta == 0) {
 		return;
 	}
-	const uint32_t id = c.id();
+	const uint32_t id = creature.id();
 	const uint32_t sourceId = source ? source->id() : 0;
-	delta = m_scripts->onHealthChange(c, source, delta); // healthchange creature events may change the amount
+	delta = m_scripts->onHealthChange(creature, source, delta); // healthchange creature events may change the amount
 	Creature* target = getCreature(id);
 	source = sourceId ? getCreature(sourceId) : nullptr;
 	if (!target || target->isDead() || delta == 0) {
@@ -262,28 +284,28 @@ void Game::changeHealth(Creature& c, Creature* source, int delta)
 		return;
 	}
 	if (real < 0) {
-		sendAnimatedText(target->pos, target->isPlayer() ? TextColor::PlayerDamage : TextColor::Damage,
+		sendAnimatedText(target->position, target->isPlayer() ? TextColor::PlayerDamage : TextColor::Damage,
 		                 std::to_string(-real));
 	} else if (!source || source != target) {
-		sendAnimatedText(target->pos, TextColor::Heal, "+" + std::to_string(real));
+		sendAnimatedText(target->position, TextColor::Heal, "+" + std::to_string(real));
 	}
-	const uint8_t pct = target->healthPercent();
-	if (pct != target->info.health) {
-		target->info.health = pct;
+	const uint8_t healthPercent = target->healthPercent();
+	if (healthPercent != target->info.health) {
+		target->info.health = healthPercent;
 		sendCreatureHealth(*target);
 	}
 	if (target->isPlayer()) {
-		auto& p = static_cast<Player&>(*target);
+		auto& player = static_cast<Player&>(*target);
 		if (real < 0) {
-			p.lastCombatAt = now();
+			player.lastCombatAt = now();
 		}
-		sendPlayerStats(p);
+		sendPlayerStats(player);
 	}
 	if (target->isMonster() && source && source->isPlayer() && real < 0) {
-		auto& m = static_cast<Monster&>(*target);
-		m.provoked = true;
-		if (!m.attackTarget) {
-			setAttackTarget(m, source->id());
+		auto& monster = static_cast<Monster&>(*target);
+		monster.provoked = true;
+		if (!monster.attackTarget) {
+			setAttackTarget(monster, source->id());
 		}
 	}
 	if (target->health <= 0) {
@@ -291,151 +313,153 @@ void Game::changeHealth(Creature& c, Creature* source, int delta)
 	}
 }
 
-void Game::addExperience(Player& p, uint64_t amount, Creature* source)
+void Game::addExperience(Player& player, uint64_t amount, Creature* source)
 {
-	const uint32_t id = p.id();
-	amount = m_scripts->callbackGainExperience(p, source, amount);
-	Player* pp = getPlayer(id);
-	if (!pp || amount == 0) {
+	const uint32_t id = player.id();
+	amount = m_scripts->callbackGainExperience(player, source, amount);
+	Player* livingPlayer = getPlayer(id);
+	if (!livingPlayer || amount == 0) {
 		return;
 	}
-	pp->experience += amount;
-	sendAnimatedText(pp->pos, TextColor::Experience, std::to_string(amount));
-	const int oldLevel = pp->level;
-	while (pp->level < 1000 && pp->experience >= experienceForLevel(pp->level + 1)) {
-		++pp->level;
+	livingPlayer->experience += amount;
+	sendAnimatedText(livingPlayer->position, TextColor::Experience, std::to_string(amount));
+	const int oldLevel = livingPlayer->level;
+	while (livingPlayer->level < 1000 && livingPlayer->experience >= experienceForLevel(livingPlayer->level + 1)) {
+		++livingPlayer->level;
 	}
-	if (pp->level != oldLevel) {
-		recalculateStats(*pp);
-		pp->health = pp->maxHealth;
-		pp->info.health = 100;
-		sendCreatureHealth(*pp);
-		sendEffect(pp->pos, m_effects.levelUp);
-		sendTextMessage(
-		    *pp, "You advanced from level " + std::to_string(oldLevel) + " to level " + std::to_string(pp->level) + ".",
-		    MessageType::Event);
-		sendPlayerStats(*pp);
-		m_scripts->onAdvance(*pp, oldLevel, pp->level);
+	if (livingPlayer->level != oldLevel) {
+		recalculateStats(*livingPlayer);
+		livingPlayer->health = livingPlayer->maxHealth;
+		livingPlayer->info.health = 100;
+		sendCreatureHealth(*livingPlayer);
+		sendEffect(livingPlayer->position, m_effects.levelUp);
+		sendTextMessage(*livingPlayer,
+		                "You advanced from level " + std::to_string(oldLevel) + " to level " +
+		                    std::to_string(livingPlayer->level) + ".",
+		                MessageType::Event);
+		sendPlayerStats(*livingPlayer);
+		m_scripts->onAdvance(*livingPlayer, oldLevel, livingPlayer->level);
 		return;
 	}
-	sendPlayerStats(*pp);
+	sendPlayerStats(*livingPlayer);
 }
 
-void Game::creatureDied(Creature& c, Creature* killer)
+void Game::creatureDied(Creature& creature, Creature* killer)
 {
-	if (c.isPlayer()) {
-		playerDied(static_cast<Player&>(c), killer);
+	if (creature.isPlayer()) {
+		playerDied(static_cast<Player&>(creature), killer);
 		return;
 	}
-	if (!c.isMonster()) {
+	if (!creature.isMonster()) {
 		return;
 	}
-	auto& m = static_cast<Monster&>(c);
-	const uint32_t id = m.id();
+	auto& monster = static_cast<Monster&>(creature);
+	const uint32_t id = monster.id();
 	const uint32_t killerId = killer ? killer->id() : 0;
-	const std::string name = m.name();
-	const Position pos = m.pos;
-	const std::shared_ptr<const MonsterType> type = m.type;
+	const std::string name = monster.name();
+	const Position position = monster.position;
+	const std::shared_ptr<const MonsterType> type = monster.type;
 	const uint16_t corpseId = type ? type->corpse : 0;
-	m_scripts->onDeath(m, killer, corpseId, pos);
-	if (Creature* k = killerId ? getCreature(killerId) : nullptr; k && getCreature(id)) {
-		m_scripts->onKill(*k, *getCreature(id));
+	m_scripts->onDeath(monster, killer, corpseId, position);
+	if (Creature* killingCreature = killerId ? getCreature(killerId) : nullptr; killingCreature && getCreature(id)) {
+		m_scripts->onKill(*killingCreature, *getCreature(id));
 	}
-	sendEffect(pos, m_effects.death);
+	sendEffect(position, m_effects.death);
 	removeCreature(id);
-	if (corpseId && addItem(pos, Item(corpseId))) {
-		m_scheduler.schedule(CORPSE_DECAY, [this, pos, corpseId] { removeItem(pos, corpseId); });
+	if (corpseId && addItem(position, Item(corpseId))) {
+		m_scheduler.schedule(CORPSE_DECAY, [this, position, corpseId] { removeItem(position, corpseId); });
 	}
-	if (Player* p = getPlayer(killerId)) {
-		sendTextMessage(*p, "You killed " + name + ".", MessageType::Status);
+	if (Player* player = getPlayer(killerId)) {
+		sendTextMessage(*player, "You killed " + name + ".", MessageType::Status);
 		if (type) {
-			addExperience(*p, uint64_t(type->experience));
+			addExperience(*player, uint64_t(type->experience));
 		}
 	}
 }
 
-void Game::playerDied(Player& p, Creature* killer)
+void Game::playerDied(Player& player, Creature* killer)
 {
-	const uint32_t id = p.id();
+	const uint32_t id = player.id();
 	const uint32_t killerId = killer ? killer->id() : 0;
 	const std::string killerName = killer ? killer->name() : std::string("something");
 	clearTargetsOn(id);
-	setAttackTarget(p, 0);
-	m_scripts->onDeath(p, killer, 0, p.pos);
-	if (Creature* k = killerId ? getCreature(killerId) : nullptr; k && getPlayer(id)) {
-		m_scripts->onKill(*k, *getPlayer(id));
+	setAttackTarget(player, 0);
+	m_scripts->onDeath(player, killer, 0, player.position);
+	if (Creature* killingCreature = killerId ? getCreature(killerId) : nullptr; killingCreature && getPlayer(id)) {
+		m_scripts->onKill(*killingCreature, *getPlayer(id));
 	}
-	Player* pp = getPlayer(id);
-	if (!pp) {
+	Player* livingPlayer = getPlayer(id);
+	if (!livingPlayer) {
 		return;
 	}
-	sendEffect(pp->pos, m_effects.death);
+	sendEffect(livingPlayer->position, m_effects.death);
 	// death penalty: 10% of the experience, which may cost levels
-	pp->experience -= pp->experience / 10;
-	pp->level = 1;
-	while (pp->level < 1000 && pp->experience >= experienceForLevel(pp->level + 1)) {
-		++pp->level;
+	livingPlayer->experience -= livingPlayer->experience / 10;
+	livingPlayer->level = 1;
+	while (livingPlayer->level < 1000 && livingPlayer->experience >= experienceForLevel(livingPlayer->level + 1)) {
+		++livingPlayer->level;
 	}
-	recalculateStats(*pp);
-	pp->health = pp->maxHealth;
-	pp->info.health = 100;
-	sendTextMessage(*pp, "You are dead. You were killed by " + killerName + ".", MessageType::Warning);
-	teleportCreature(*pp, g_map.spawn);
-	sendCreatureHealth(*pp);
-	sendPlayerStats(*pp);
+	recalculateStats(*livingPlayer);
+	livingPlayer->health = livingPlayer->maxHealth;
+	livingPlayer->info.health = 100;
+	sendTextMessage(*livingPlayer, "You are dead. You were killed by " + killerName + ".", MessageType::Warning);
+	teleportCreature(*livingPlayer, g_map.spawn);
+	sendCreatureHealth(*livingPlayer);
+	sendPlayerStats(*livingPlayer);
 }
 
 // ---------------------------------------------------------------- attacks
 
-bool Game::hasLineOfSight(const Position& a, const Position& b) const
+bool Game::hasLineOfSight(const Position& from, const Position& to) const
 {
-	if (a.z != b.z) {
+	if (from.z != to.z) {
 		return false;
 	}
-	int x0 = a.x, y0 = a.y;
-	const int x1 = b.x, y1 = b.y;
-	const int dx = std::abs(x1 - x0), dy = -std::abs(y1 - y0), sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
-	int err = dx + dy;
-	while (x0 != x1 || y0 != y1) {
-		const int e2 = 2 * err;
-		if (e2 >= dy) {
-			err += dy;
-			x0 += sx;
+	int currentX = from.x, currentY = from.y;
+	const int targetX = to.x, targetY = to.y;
+	const int deltaX = std::abs(targetX - currentX), deltaY = -std::abs(targetY - currentY),
+	          stepX = currentX < targetX ? 1 : -1, stepY = currentY < targetY ? 1 : -1;
+	int error = deltaX + deltaY;
+	while (currentX != targetX || currentY != targetY) {
+		const int doubledError = 2 * error;
+		if (doubledError >= deltaY) {
+			error += deltaY;
+			currentX += stepX;
 		}
-		if (e2 <= dx) {
-			err += dx;
-			y0 += sy;
+		if (doubledError <= deltaX) {
+			error += deltaX;
+			currentY += stepY;
 		}
-		if (x0 == x1 && y0 == y1) {
+		if (currentX == targetX && currentY == targetY) {
 			break;
 		}
-		const Tile* t = g_map.getTile({uint16_t(x0), uint16_t(y0), a.z});
-		if (!t || t->hasBlockingItem(m_items)) {
+		const Tile* tile = g_map.getTile({uint16_t(currentX), uint16_t(currentY), from.z});
+		if (!tile || tile->hasBlockingItem(m_items)) {
 			return false;
 		}
 	}
 	return true;
 }
 
-bool Game::canReachToAttack(const Creature& a, const Creature& t, int range) const
+bool Game::canReachToAttack(const Creature& attacker, const Creature& target, int range) const
 {
-	if (a.pos.z != t.pos.z) {
+	if (attacker.position.z != target.position.z) {
 		return false;
 	}
-	const int d = chebyshev(a.pos, t.pos);
-	if (d < 1 || d > range) {
+	const int distance = chebyshev(attacker.position, target.position);
+	if (distance < 1 || distance > range) {
 		return false;
 	}
-	return d == 1 || hasLineOfSight(a.pos, t.pos);
+	return distance == 1 || hasLineOfSight(attacker.position, target.position);
 }
 
 // Players: a level based range plus the weapon; monsters: their attack range.
 int Game::attackDamage(Creature& attacker)
 {
 	if (attacker.isPlayer()) {
-		const auto& p = static_cast<Player&>(attacker);
-		const int attack = std::max(0, p.bonus.attack);
-		return random(2 + p.level, 6 + 2 * p.level) + random(attack / 2, attack);
+		const auto& player = static_cast<Player&>(attacker);
+		const int attack = std::max(0, player.bonus.attack);
+		return random(2 + player.level, 6 + 2 * player.level) + random(attack / 2, attack);
 	}
 	if (attacker.isMonster()) {
 		const MonsterType& type = *static_cast<Monster&>(attacker).type;
@@ -446,12 +470,12 @@ int Game::attackDamage(Creature& attacker)
 
 void Game::doAttack(Creature& attacker, Creature& target)
 {
-	if (attacker.pos != target.pos) {
-		turnCreature(attacker, directionTo(attacker.pos, target.pos));
+	if (attacker.position != target.position) {
+		turnCreature(attacker, directionTo(attacker.position, target.position));
 	}
-	if (attacker.isMonster() && chebyshev(attacker.pos, target.pos) > 1) {
+	if (attacker.isMonster() && chebyshev(attacker.position, target.position) > 1) {
 		if (const auto missile = static_cast<Monster&>(attacker).type->missile) {
-			sendDistanceEffect(attacker.pos, target.pos, *missile);
+			sendDistanceEffect(attacker.position, target.position, *missile);
 		}
 	}
 	int armor = 0, defense = 0;
@@ -459,17 +483,17 @@ void Game::doAttack(Creature& attacker, Creature& target)
 		armor = static_cast<Monster&>(target).type->armor;
 		defense = static_cast<Monster&>(target).type->defense;
 	} else if (target.isPlayer()) {
-		const auto& p = static_cast<Player&>(target);
-		armor = p.level / 3 + p.bonus.armor;
-		defense = p.bonus.defense;
+		const auto& player = static_cast<Player&>(target);
+		armor = player.level / 3 + player.bonus.armor;
+		defense = player.bonus.defense;
 	}
 	const bool blocked = random(1, 100) > HIT_CHANCE || random(1, 100) <= std::clamp(defense, 0, MAX_BLOCK_CHANCE);
 	const int damage = blocked ? 0 : std::max(0, attackDamage(attacker) - random(0, std::max(0, armor)));
 	if (damage <= 0) {
-		sendEffect(target.pos, m_effects.block);
+		sendEffect(target.position, m_effects.block);
 		return;
 	}
-	sendEffect(target.pos, m_effects.hit);
+	sendEffect(target.position, m_effects.hit);
 	changeHealth(target, &attacker, -damage);
 }
 
@@ -480,198 +504,204 @@ bool Game::canTarget(Creature& attacker, Creature& target)
 	if (m_scripts->callbackTargetCombat(attacker, target)) {
 		return true;
 	}
-	if (Player* p = getPlayer(id)) {
-		sendTextMessage(*p, "You may not attack this creature.", MessageType::Warning);
+	if (Player* player = getPlayer(id)) {
+		sendTextMessage(*player, "You may not attack this creature.", MessageType::Warning);
 	}
 	return false;
 }
 
 void Game::playerAttack(uint32_t playerId, uint32_t targetId)
 {
-	Player* p = getPlayer(playerId);
-	if (!p) {
+	Player* player = getPlayer(playerId);
+	if (!player) {
 		return;
 	}
 	if (targetId == 0) {
-		setAttackTarget(*p, 0);
+		setAttackTarget(*player, 0);
 		return;
 	}
-	Creature* t = getCreature(targetId);
+	Creature* target = getCreature(targetId);
 	std::string error;
-	if (!t || !canSee(p->pos, t->pos)) {
+	// the client can only point at a creature it was sent and still sees
+	if (!target || !player->knownCreatures.contains(targetId) || !canSee(player->position, target->position)) {
 		error = "Target not found.";
-	} else if (t->isNpc()) {
+	} else if (target->isNpc()) {
 		error = "You may not attack this creature.";
-	} else if (t->isPlayer()) {
+	} else if (target->isPlayer()) {
 		error = "Player versus player combat is disabled.";
-	} else if (isProtectionZone(p->pos)) {
+	} else if (isProtectionZone(player->position)) {
 		error = "You may not attack while in a protection zone.";
 	}
-	const bool allowed = error.empty() && canTarget(*p, *t);
-	if (!(p = getPlayer(playerId))) {
+	const bool allowed = error.empty() && canTarget(*player, *target);
+	if (!(player = getPlayer(playerId))) {
 		return;
 	}
 	if (!allowed) {
 		if (!error.empty()) {
-			sendTextMessage(*p, error, MessageType::Warning);
+			sendTextMessage(*player, error, MessageType::Warning);
 		}
-		p->attackTarget = 0;
-		auto w = message(ServerOp::AttackTarget); // always tell the client its selection was rejected
-		w.add<uint32_t>(0);
-		p->send(std::move(w));
+		player->attackTarget = 0;
+		auto outgoingMessage = message(ServerOp::AttackTarget); // always tell the client its selection was rejected
+		outgoingMessage.add<uint32_t>(0);
+		player->send(std::move(outgoingMessage));
 		return;
 	}
-	setAttackTarget(*p, targetId);
+	setAttackTarget(*player, targetId);
 }
 
-void Game::playerCombat(Player& p, Clock::time_point t)
+void Game::playerCombat(Player& player, Clock::time_point now)
 {
-	if (p.attackTarget) {
-		Creature* target = getCreature(p.attackTarget);
-		if (!target || target->isDead() || !canSee(p.pos, target->pos) || isProtectionZone(p.pos)) {
-			setAttackTarget(p, 0);
-		} else if (t >= p.nextAttackAt && canReachToAttack(p, *target, 1)) {
-			p.nextAttackAt = t + PLAYER_ATTACK_INTERVAL;
-			p.lastCombatAt = t;
-			doAttack(p, *target);
+	if (player.attackTarget) {
+		Creature* target = getCreature(player.attackTarget);
+		if (!target || target->isDead() || isProtectionZone(player.position)) {
+			setAttackTarget(player, 0);
+		} else if (!canSee(player.position, target->position)) {
+			targetLost(player);
+		} else if (now >= player.nextAttackAt && canReachToAttack(player, *target, 1)) {
+			player.nextAttackAt = now + PLAYER_ATTACK_INTERVAL;
+			player.lastCombatAt = now;
+			doAttack(player, *target);
 		}
 	}
-	if (t >= p.nextRegenAt) {
-		p.nextRegenAt = t + PLAYER_REGEN_INTERVAL;
-		if (Player* pp = getPlayer(p.id()); pp && !pp->isDead() && pp->health < pp->maxHealth) {
-			changeHealth(*pp, pp, 1 + pp->level / 4);
+	if (now >= player.nextRegenAt) {
+		player.nextRegenAt = now + PLAYER_REGEN_INTERVAL;
+		if (Player* livingPlayer = getPlayer(player.id());
+		    livingPlayer && !livingPlayer->isDead() && livingPlayer->health < livingPlayer->maxHealth) {
+			changeHealth(*livingPlayer, livingPlayer, 1 + livingPlayer->level / 4);
 		}
 	}
 }
 
 // ---------------------------------------------------------------- monster AI
 
-bool Game::stepToward(Monster& m, const Creature& target)
+bool Game::stepToward(Monster& monster, const Creature& target)
 {
-	const int range = m.type->range;
-	auto passable = [&](const Position& p) {
-		if (!Map::isValidPosition(p)) {
+	const int range = monster.type->range;
+	auto passable = [&](const Position& position) {
+		if (!Map::isValidPosition(position)) {
 			return false;
 		}
-		const Tile* t = g_map.getTile(p);
-		return t && t->isFree(m_items) && !t->transitionItem() && !(t->flags & TILE_PROTECTION_ZONE);
+		const Tile* tile = g_map.getTile(position);
+		return tile && tile->isFree(m_items) && !tile->transitionItem() && !(tile->flags & TILE_PROTECTION_ZONE);
 	};
-	auto goal = [&](const Position& p) {
-		const int d = chebyshev(p, target.pos);
-		return d >= 1 && d <= range && (d == 1 || hasLineOfSight(p, target.pos));
+	auto goal = [&](const Position& position) {
+		const int distance = chebyshev(position, target.position);
+		return distance >= 1 && distance <= range && (distance == 1 || hasLineOfSight(position, target.position));
 	};
-	PathOptions opts;
-	opts.maxDistance = CHASE_PATH_DISTANCE;
-	opts.maxNodes = 600;
-	const auto path = findPath(m.pos, target.pos, goal, passable, opts);
+	PathOptions options;
+	options.maxDistance = CHASE_PATH_DISTANCE;
+	options.maxNodes = 600;
+	const auto path = findPath(monster.position, target.position, goal, passable, options);
 	if (path.empty()) {
 		return false;
 	}
-	return walkCreature(m, path.front());
+	return walkCreature(monster, path.front());
 }
 
-void Game::wander(Monster& m)
+void Game::wander(Monster& monster)
 {
-	const int d = random(0, 3);
-	const Position dest = m.pos.moved(static_cast<Direction>(d));
-	if (chebyshev(dest, m.home) > m.wanderRadius) {
-		walkCreature(m, directionTo(m.pos, m.home));
+	const int directionIndex = random(0, 3);
+	const Position destination = monster.position.moved(static_cast<Direction>(directionIndex));
+	if (chebyshev(destination, monster.home) > monster.wanderRadius) {
+		walkCreature(monster, directionTo(monster.position, monster.home));
 		return;
 	}
-	walkCreature(m, static_cast<Direction>(d));
+	walkCreature(monster, static_cast<Direction>(directionIndex));
 }
 
 // A monster chases its target as far as it goes, but one that ended up further than the leash distance
 // from its spawn (or a different floor) is sent back there.
-bool Game::returnHomeIfTooFar(Monster& m)
+bool Game::returnHomeIfTooFar(Monster& monster)
 {
-	if (m.pos.z == m.home.z && chebyshev(m.pos, m.home) <= m_config.monsterLeashDistance) {
+	if (monster.position.z == monster.home.z &&
+	    chebyshev(monster.position, monster.home) <= m_config.monsterLeashDistance) {
 		return false;
 	}
-	setAttackTarget(m, 0);
-	m.provoked = false;
-	const uint32_t id = m.id();
-	if (!teleportCreature(m, m.home)) {
-		log::debug("monster {} could not return to its spawn {}", m.name(), m.home.str());
+	setAttackTarget(monster, 0);
+	monster.provoked = false;
+	const uint32_t id = monster.id();
+	if (!teleportCreature(monster, monster.home)) {
+		log::debug("monster {} could not return to its spawn {}", monster.name(), monster.home.str());
 	}
 	return getCreature(id) != nullptr;
 }
 
-void Game::monsterThink(Monster& m, Clock::time_point t)
+void Game::monsterThink(Monster& monster, Clock::time_point now)
 {
-	if (t < m.nextThinkAt || m.isDead()) {
+	if (now < monster.nextThinkAt || monster.isDead()) {
 		return;
 	}
-	m.nextThinkAt = t + MONSTER_THINK_INTERVAL;
-	if (returnHomeIfTooFar(m)) {
+	monster.nextThinkAt = now + MONSTER_THINK_INTERVAL;
+	if (returnHomeIfTooFar(monster)) {
 		return;
 	}
-	dropLostTarget(m);
-	if (!m.attackTarget && (!m.type->passive || m.provoked)) {
-		if (Player* p = findMonsterTarget(m)) {
-			setAttackTarget(m, p->id());
+	dropLostTarget(monster);
+	if (!monster.attackTarget && (!monster.type->passive || monster.provoked)) {
+		if (Player* player = findMonsterTarget(monster)) {
+			setAttackTarget(monster, player->id());
 		}
 	}
-	if (Player* target = m.attackTarget ? getPlayer(m.attackTarget) : nullptr) {
-		chaseAndAttack(m, *target, t);
+	if (Player* target = monster.attackTarget ? getPlayer(monster.attackTarget) : nullptr) {
+		chaseAndAttack(monster, *target, now);
 		return;
 	}
-	if (m.provoked) {
-		m.provoked = false;
+	if (monster.provoked) {
+		monster.provoked = false;
 	}
-	if (t >= m.nextWanderAt && t >= m.nextStepAt) {
-		m.nextWanderAt = t + std::chrono::milliseconds(random(1500, 4000));
-		wander(m);
+	if (now >= monster.nextWanderAt && now >= monster.nextStepAt) {
+		monster.nextWanderAt = now + std::chrono::milliseconds(random(1500, 4000));
+		wander(monster);
 	}
 }
 
 // Targets are kept while they stay in sight: dead, gone, another floor or a protection zone ends the chase.
-void Game::dropLostTarget(Monster& m)
+void Game::dropLostTarget(Monster& monster)
 {
-	if (!m.attackTarget) {
+	if (!monster.attackTarget) {
 		return;
 	}
-	const Player* p = getPlayer(m.attackTarget);
-	const bool lost = !p || p->isDead() || p->pos.z != m.pos.z || !canSee(m.pos, p->pos) || isProtectionZone(p->pos);
+	const Player* player = getPlayer(monster.attackTarget);
+	const bool lost = !player || player->isDead() || player->position.z != monster.position.z ||
+	                  !canSee(monster.position, player->position) || isProtectionZone(player->position);
 	if (lost) {
-		setAttackTarget(m, 0);
+		setAttackTarget(monster, 0);
 	}
 }
 
 // Nearest attackable player in view.
-Player* Game::findMonsterTarget(Monster& m)
+Player* Game::findMonsterTarget(Monster& monster)
 {
 	Player* best = nullptr;
-	int bestDist = 1000;
-	for (Player* p : spectators(m.pos)) {
-		if (p->pos.z != m.pos.z || p->isDead() || isProtectionZone(p->pos)) {
+	int bestDistance = 1000;
+	for (Player* player : spectators(monster.position)) {
+		if (player->position.z != monster.position.z || player->isDead() || isProtectionZone(player->position)) {
 			continue;
 		}
-		const int d = chebyshev(p->pos, m.pos);
-		if (d <= m.type->viewRange && d < bestDist) {
-			best = p;
-			bestDist = d;
+		const int distance = chebyshev(player->position, monster.position);
+		if (distance <= monster.type->viewRange && distance < bestDistance) {
+			best = player;
+			bestDistance = distance;
 		}
 	}
-	if (best && !m_scripts->callbackTargetCombat(m, *best)) {
+	if (best && !m_scripts->callbackTargetCombat(monster, *best)) {
 		return nullptr;
 	}
 	return best;
 }
 
-void Game::chaseAndAttack(Monster& m, Player& target, Clock::time_point t)
+void Game::chaseAndAttack(Monster& monster, Player& target, Clock::time_point now)
 {
-	if (canReachToAttack(m, target, m.type->range)) {
-		if (t >= m.nextAttackAt) {
-			m.nextAttackAt = t + std::chrono::milliseconds(m.type->attackMs);
-			doAttack(m, target);
-		} else if (chebyshev(m.pos, target.pos) == 1) {
-			turnCreature(m, directionTo(m.pos, target.pos));
+	if (canReachToAttack(monster, target, monster.type->range)) {
+		if (now >= monster.nextAttackAt) {
+			monster.nextAttackAt = now + std::chrono::milliseconds(monster.type->attackMilliseconds);
+			doAttack(monster, target);
+		} else if (chebyshev(monster.position, target.position) == 1) {
+			turnCreature(monster, directionTo(monster.position, target.position));
 		}
 		return;
 	}
-	if (t >= m.nextStepAt && !stepToward(m, target)) {
-		m.nextStepAt = t + 500ms; // no path right now: retry later
+	if (now >= monster.nextStepAt && !stepToward(monster, target)) {
+		monster.nextStepAt = now + 500ms; // no path right now: retry later
 	}
 }
 

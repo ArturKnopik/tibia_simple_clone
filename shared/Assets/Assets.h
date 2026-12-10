@@ -16,7 +16,7 @@ struct AnimationType
 	std::string sheet;
 	int index = 0;
 	int frames = 1;
-	int frameMs = 100;
+	int frameMilliseconds = 100;
 };
 
 // Creature look: for each direction (north, east, south, west) `frames` walk frames, starting at `index`.
@@ -48,7 +48,7 @@ public:
 	const std::vector<AnimationType>& missiles() const { return m_missiles; }
 
 	std::map<std::string, std::string> sheets; // sheet name -> image path relative to the data root
-	int missileMsPerTile = 60;                 // flight time of a missile per tile of distance
+	int missileMillisecondsPerTile = 60;       // flight time of a missile per tile of distance
 	uint32_t hash() const { return m_hash; }
 
 private:

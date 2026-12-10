@@ -38,12 +38,12 @@ cobwebs:register()
 local mugChest = Action()
 
 function mugChest.onUse(player, item, position)
-    local q = player:getStorage("quest_mug") or 0
-    if q == 1 then
+    local questState = player:getStorage("quest_mug") or 0
+    if questState == 1 then
         player:setStorage("quest_mug", 2)
         player:sendMessage("You found Elda's lost mug! Bring it back to her.", MESSAGE_EVENT)
         Game.sendEffect(position, EFFECT_HEARTS)
-    elseif q >= 2 then
+    elseif questState >= 2 then
         player:sendMessage("The chest is empty.")
     else
         player:sendMessage("A heavy, locked chest.")

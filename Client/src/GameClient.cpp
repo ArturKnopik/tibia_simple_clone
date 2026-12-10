@@ -7,12 +7,12 @@
 namespace g2d {
 
 // Default window: the map at 2x plus the side panel (at HUD scale 1).
-constexpr unsigned WINDOW_W = VISIBLE_W * TILE_PX * 2 + unsigned(ui::SidePanel::WIDTH);
-constexpr unsigned WINDOW_H = VISIBLE_H * TILE_PX * 2;
-constexpr unsigned MIN_WINDOW_W = 480;
-constexpr unsigned MIN_WINDOW_H = 360;
+constexpr unsigned WINDOW_WIDTH = VISIBLE_WIDTH * TILE_PIXELS * 2 + unsigned(ui::SidePanel::WIDTH);
+constexpr unsigned WINDOW_HEIGHT = VISIBLE_HEIGHT * TILE_PIXELS * 2;
+constexpr unsigned MIN_WINDOW_WIDTH = 480;
+constexpr unsigned MIN_WINDOW_HEIGHT = 360;
 
-GameClient::GameClient(ClientOptions opts) : m_options(std::move(opts)) {}
+GameClient::GameClient(ClientOptions options) : m_options(std::move(options)) {}
 
 bool GameClient::loadAssets(std::string& error)
 {
@@ -32,17 +32,17 @@ bool GameClient::loadAssets(std::string& error)
 void GameClient::loadFont()
 {
 	std::vector<std::filesystem::path> fonts;
-	std::error_code ec;
-	for (auto& e : std::filesystem::directory_iterator(m_options.root / "Assets" / "Fonts", ec)) {
-		if (e.path().extension() == ".ttf" || e.path().extension() == ".otf") {
-			fonts.push_back(e.path());
+	std::error_code errorCode;
+	for (auto& entry : std::filesystem::directory_iterator(m_options.root / "Assets" / "Fonts", errorCode)) {
+		if (entry.path().extension() == ".ttf" || entry.path().extension() == ".otf") {
+			fonts.push_back(entry.path());
 		}
 	}
 	fonts.push_back("C:/Windows/Fonts/segoeui.ttf");
 	fonts.push_back("C:/Windows/Fonts/arial.ttf");
 	fonts.push_back("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf");
-	for (auto& f : fonts) {
-		if (std::filesystem::exists(f, ec) && m_font.openFromFile(f)) {
+	for (auto& font : fonts) {
+		if (std::filesystem::exists(font, errorCode) && m_font.openFromFile(font)) {
 			m_hasFont = true;
 			return;
 		}
@@ -65,8 +65,8 @@ int GameClient::run()
 		startLogin();
 	}
 	while (m_window.isOpen()) {
-		while (const std::optional e = m_window.pollEvent()) {
-			handleEvent(*e);
+		while (const std::optional event = m_window.pollEvent()) {
+			handleEvent(*event);
 		}
 		if (m_windowDirty) {
 			createWindow();
@@ -96,7 +96,8 @@ void GameClient::createWindow()
 {
 	m_windowDirty = false;
 	const bool wasWindowed = m_window.isOpen() && !m_windowFullscreen;
-	const sf::Vector2u previousSize = m_window.isOpen() ? m_window.getSize() : sf::Vector2u{WINDOW_W, WINDOW_H};
+	const sf::Vector2u previousSize =
+	    m_window.isOpen() ? m_window.getSize() : sf::Vector2u{WINDOW_WIDTH, WINDOW_HEIGHT};
 	m_windowFullscreen = debugMode() && m_settings.fullscreen;
 	m_windowResizable = m_settings.resizableWindow;
 	const std::string title =
@@ -104,13 +105,13 @@ void GameClient::createWindow()
 	if (m_windowFullscreen) {
 		m_window.create(sf::VideoMode::getDesktopMode(), title, sf::State::Fullscreen);
 	} else if (m_windowResizable) {
-		const sf::Vector2u size = wasWindowed ? previousSize : sf::Vector2u{WINDOW_W, WINDOW_H};
+		const sf::Vector2u size = wasWindowed ? previousSize : sf::Vector2u{WINDOW_WIDTH, WINDOW_HEIGHT};
 		m_window.create(sf::VideoMode(size), title, sf::Style::Default);
 	} else {
-		m_window.create(sf::VideoMode({WINDOW_W, WINDOW_H}), title, sf::Style::Titlebar | sf::Style::Close);
+		m_window.create(sf::VideoMode({WINDOW_WIDTH, WINDOW_HEIGHT}), title, sf::Style::Titlebar | sf::Style::Close);
 	}
 	if (m_windowResizable && !m_windowFullscreen) {
-		m_window.setMinimumSize(sf::Vector2u{MIN_WINDOW_W, MIN_WINDOW_H});
+		m_window.setMinimumSize(sf::Vector2u{MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT});
 	}
 	m_window.setVerticalSyncEnabled(m_settings.vsync);
 	m_window.setFramerateLimit(m_settings.vsync ? 0 : unsigned(m_settings.fpsLimit));
@@ -133,9 +134,9 @@ void GameClient::takeScreenshotIfDue()
 	if (ClientClock::now() - since <= due) {
 		return;
 	}
-	sf::Texture tex(m_window.getSize());
-	tex.update(m_window);
-	if (tex.copyToImage().saveToFile(m_options.screenshot)) {
+	sf::Texture texture(m_window.getSize());
+	texture.update(m_window);
+	if (texture.copyToImage().saveToFile(m_options.screenshot)) {
 		log::info("Screenshot saved to {}", m_options.screenshot);
 	}
 	m_window.close();
@@ -167,17 +168,17 @@ void GameClient::updateNetwork()
 	if (!m_network) {
 		return;
 	}
-	NetClient::Event ev;
-	while (m_network && m_network->poll(ev)) {
-		switch (ev.type) {
+	NetClient::Event event;
+	while (m_network && m_network->poll(event)) {
+		switch (event.type) {
 			case NetClient::Event::Type::Connected:
 				onConnected();
 				break;
 			case NetClient::Event::Type::Message:
-				handleMessage(ev.data);
+				handleMessage(event.data);
 				break;
 			case NetClient::Event::Type::Disconnected:
-				onDisconnected(ev.reason);
+				onDisconnected(event.reason);
 				return;
 		}
 	}
@@ -186,11 +187,11 @@ void GameClient::updateNetwork()
 
 void GameClient::onConnected()
 {
-	auto w = message(ClientOp::LoginRequest);
-	w.add<uint16_t>(PROTOCOL_VERSION);
-	w.addString(m_options.login);
-	w.addString(m_options.password);
-	m_network->send(std::move(w));
+	auto outgoingMessage = message(ClientOp::LoginRequest);
+	outgoingMessage.add<uint16_t>(PROTOCOL_VERSION);
+	outgoingMessage.addString(m_options.login);
+	outgoingMessage.addString(m_options.password);
+	m_network->send(std::move(outgoingMessage));
 	m_state = State::Authenticating;
 	setStatus("Logging in...");
 }
@@ -216,46 +217,46 @@ void GameClient::sendPingIfDue()
 	}
 }
 
-void GameClient::handleMessage(std::vector<uint8_t>& msg)
+void GameClient::handleMessage(std::vector<uint8_t>& messageBytes)
 {
 	try {
-		NetworkMessage r(msg);
-		const auto op = static_cast<ServerOp>(r.getOpcode());
-		switch (op) {
+		NetworkMessage incomingMessage(messageBytes);
+		const auto operation = static_cast<ServerOp>(incomingMessage.getOpcode());
+		switch (operation) {
 			case ServerOp::LoginResponse:
-				onLoginResponse(r);
+				onLoginResponse(incomingMessage);
 				break;
 			case ServerOp::CharacterData:
-				r.getString(64);
-				r.get<uint16_t>();
+				incomingMessage.getString(64);
+				incomingMessage.get<uint16_t>();
 				break;
 			case ServerOp::EnterWorldResponse:
-				onEnterWorldResponse(r);
+				onEnterWorldResponse(incomingMessage);
 				break;
 			case ServerOp::Disconnect:
-				setStatus(r.getString());
+				setStatus(incomingMessage.getString());
 				break;
 			case ServerOp::Pong:
 				break;
 			default:
-				if (!m_world->handle(op, r)) {
-					log::warn("Unknown opcode {:02x}", int(op));
+				if (!m_world->handle(operation, incomingMessage)) {
+					log::warn("Unknown opcode {:02x}", int(operation));
 				}
 				break;
 		}
-	} catch (const ProtocolError& e) {
-		log::error("Protocol error: {}", e.what());
-		setStatus(std::string("Protocol error: ") + e.what());
+	} catch (const ProtocolError& exception) {
+		log::error("Protocol error: {}", exception.what());
+		setStatus(std::string("Protocol error: ") + exception.what());
 		m_network->disconnect();
 	}
 }
 
-void GameClient::onLoginResponse(NetworkMessage& r)
+void GameClient::onLoginResponse(NetworkMessage& incomingMessage)
 {
-	const bool ok = r.getByte() != 0;
-	std::string text = r.getString();
-	m_characterName = r.getString(64);
-	const uint32_t hash = r.get<uint32_t>();
+	const bool ok = incomingMessage.getByte() != 0;
+	std::string text = incomingMessage.getString();
+	m_characterName = incomingMessage.getString(64);
+	const uint32_t hash = incomingMessage.get<uint32_t>();
 	if (!ok) {
 		setStatus(text);
 		m_state = State::Login;
@@ -269,13 +270,13 @@ void GameClient::onLoginResponse(NetworkMessage& r)
 	m_state = State::EnteringWorld;
 }
 
-void GameClient::onEnterWorldResponse(NetworkMessage& r)
+void GameClient::onEnterWorldResponse(NetworkMessage& incomingMessage)
 {
-	const bool ok = r.getByte() != 0;
-	std::string text = r.getString();
-	const uint32_t id = r.get<uint32_t>();
-	m_world->mapId = r.getString(64);
-	m_world->mapName = r.getString(128);
+	const bool ok = incomingMessage.getByte() != 0;
+	std::string text = incomingMessage.getString();
+	const uint32_t id = incomingMessage.get<uint32_t>();
+	m_world->mapId = incomingMessage.getString(64);
+	m_world->mapName = incomingMessage.getString(128);
 	if (!ok) {
 		setStatus(text);
 		return;

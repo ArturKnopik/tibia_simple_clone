@@ -7,17 +7,17 @@ namespace g2d::ui {
 namespace {
 
 constexpr float PAD = 10.f;
-constexpr float ROW_H = 22.f;
-constexpr float BUTTON_W = 110.f;
+constexpr float ROW_HEIGHT = 22.f;
+constexpr float BUTTON_WIDTH = 110.f;
 const sf::Color HEADER_COLOR(232, 198, 110);
 
-std::string scaleText(float v) { return std::format("x{:.2f}", v); }
+std::string scaleText(float value) { return std::format("x{:.2f}", value); }
 
-std::string intText(float v) { return std::to_string(int(v)); }
+std::string intText(float value) { return std::to_string(int(value)); }
 
-std::string percentText(float v) { return std::format("{}%", int(v)); }
+std::string percentText(float value) { return std::format("{}%", int(value)); }
 
-std::string zoomText(float v) { return v <= 0.f ? std::string("auto") : std::format("x{:.2f}", v); }
+std::string zoomText(float value) { return value <= 0.f ? std::string("auto") : std::format("x{:.2f}", value); }
 
 } // namespace
 
@@ -39,7 +39,7 @@ SettingsWindow::SettingsWindow() : gui::Window("Settings", true)
 void SettingsWindow::addHeader(gui::Widget& parent, const char* text)
 {
 	auto& label = parent.add<gui::Label>(text);
-	label.setSize({0.f, ROW_H});
+	label.setSize({0.f, ROW_HEIGHT});
 	label.setColor(HEADER_COLOR);
 }
 
@@ -50,8 +50,8 @@ void SettingsWindow::addSlider(gui::Widget& parent, const char* label, float min
 	auto& row = parent.add<gui::LabeledSlider>(label, min, max, step, float(field));
 	gui::Slider& slider = row.slider();
 	slider.format = std::move(format);
-	slider.onChange = [this, &field, notify](float v) {
-		field = T(v);
+	slider.onChange = [this, &field, notify](float value) {
+		field = T(value);
 		(this->*notify)();
 	};
 	m_refreshers.push_back([&slider, &field] { slider.setValue(float(field)); });
@@ -60,7 +60,7 @@ void SettingsWindow::addSlider(gui::Widget& parent, const char* label, float min
 void SettingsWindow::addCheck(gui::Widget& parent, const char* label, bool& field, Notify notify)
 {
 	auto& box = parent.add<gui::CheckBox>(label, field);
-	box.setSize({0.f, ROW_H});
+	box.setSize({0.f, ROW_HEIGHT});
 	box.onChange = [this, &field, notify](bool checked) {
 		field = checked;
 		(this->*notify)();
@@ -112,10 +112,10 @@ void SettingsWindow::buildButtons(gui::Widget& parent)
 	row.setSize({0.f, 34.f});
 	auto& defaults = row.add<gui::Button>("Defaults", [this] { resetDefaults(); });
 	defaults.setPosition({0.f, 6.f});
-	defaults.setSize({BUTTON_W, 26.f});
+	defaults.setSize({BUTTON_WIDTH, 26.f});
 	auto& close = row.add<gui::Button>("Close", [this] { this->close(); });
-	close.setPosition({WIDTH - 2.f * PAD - BUTTON_W, 6.f});
-	close.setSize({BUTTON_W, 26.f});
+	close.setPosition({WIDTH - 2.f * PAD - BUTTON_WIDTH, 6.f});
+	close.setSize({BUTTON_WIDTH, 26.f});
 }
 
 // ------------------------------------------------------------------ state

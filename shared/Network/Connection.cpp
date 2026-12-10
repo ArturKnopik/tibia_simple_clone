@@ -14,57 +14,58 @@ std::vector<std::vector<uint8_t>> splitIntoFrames(const std::vector<uint8_t>& me
 		throw std::runtime_error("message too large");
 	}
 	std::vector<std::vector<uint8_t>> frames;
-	size_t off = 0;
+	size_t offset = 0;
 	do {
-		const size_t n = std::min(MAX_FRAME_PAYLOAD, message.size() - off);
-		const bool more = off + n < message.size();
-		std::vector<uint8_t> f(FRAME_HEADER + n);
-		f[0] = uint8_t(n);
-		f[1] = uint8_t(n >> 8);
-		f[2] = more ? FRAME_MORE : 0;
-		const uint32_t sum = adler32(message.data() + off, n);
+		const size_t payloadLength = std::min(MAX_FRAME_PAYLOAD, message.size() - offset);
+		const bool more = offset + payloadLength < message.size();
+		std::vector<uint8_t> frame(FRAME_HEADER + payloadLength);
+		frame[0] = uint8_t(payloadLength);
+		frame[1] = uint8_t(payloadLength >> 8);
+		frame[2] = more ? FRAME_MORE : 0;
+		const uint32_t sum = adler32(message.data() + offset, payloadLength);
 		for (int i = 0; i < 4; ++i) {
-			f[3 + i] = uint8_t(sum >> (8 * i));
+			frame[3 + i] = uint8_t(sum >> (8 * i));
 		}
-		std::copy(message.begin() + std::ptrdiff_t(off), message.begin() + std::ptrdiff_t(off + n),
-		          f.begin() + FRAME_HEADER);
-		frames.push_back(std::move(f));
-		off += n;
-	} while (off < message.size());
+		std::copy(message.begin() + std::ptrdiff_t(offset), message.begin() + std::ptrdiff_t(offset + payloadLength),
+		          frame.begin() + FRAME_HEADER);
+		frames.push_back(std::move(frame));
+		offset += payloadLength;
+	} while (offset < message.size());
 	return frames;
 }
 
-uint32_t adler32(const uint8_t* data, size_t len)
+uint32_t adler32(const uint8_t* data, size_t length)
 {
-	uint32_t a = 1, b = 0;
-	while (len > 0) {
-		size_t n = std::min<size_t>(len, 5552);
-		len -= n;
-		while (n--) {
-			a += *data++;
-			b += a;
+	uint32_t lowSum = 1, highSum = 0;
+	while (length > 0) {
+		size_t blockLength = std::min<size_t>(length, 5552);
+		length -= blockLength;
+		while (blockLength--) {
+			lowSum += *data++;
+			highSum += lowSum;
 		}
-		a %= 65521;
-		b %= 65521;
+		lowSum %= 65521;
+		highSum %= 65521;
 	}
-	return (b << 16) | a;
+	return (highSum << 16) | lowSum;
 }
 
-bool FrameAssembler::push(uint8_t flags, uint32_t checksum, const uint8_t* data, size_t len, std::vector<uint8_t>& out)
+bool FrameAssembler::push(uint8_t flags, uint32_t checksum, const uint8_t* data, size_t length,
+                          std::vector<uint8_t>& out)
 {
 	if (flags & ~FRAME_MORE) {
 		throw std::runtime_error("unknown frame flags");
 	}
-	if (adler32(data, len) != checksum) {
+	if (adler32(data, length) != checksum) {
 		throw std::runtime_error("checksum mismatch");
 	}
-	if (len > MAX_FRAME_PAYLOAD) {
+	if (length > MAX_FRAME_PAYLOAD) {
 		throw std::runtime_error("frame too large");
 	}
-	if (m_partial.size() + len > MAX_MESSAGE_SIZE) {
+	if (m_partial.size() + length > MAX_MESSAGE_SIZE) {
 		throw std::runtime_error("message too large");
 	}
-	m_partial.insert(m_partial.end(), data, data + len);
+	m_partial.insert(m_partial.end(), data, data + length);
 	if (flags & FRAME_MORE) {
 		return false;
 	}
@@ -78,15 +79,16 @@ bool FrameAssembler::push(uint8_t flags, uint32_t checksum, const uint8_t* data,
 
 Connection::Connection(asio::ip::tcp::socket socket) : m_socket(std::move(socket)), m_timer(m_socket.get_executor())
 {
-	boost::system::error_code ec;
-	auto ep = m_socket.remote_endpoint(ec);
-	if (!ec) {
-		m_remote = ep.address().to_string() + ":" + std::to_string(ep.port());
-		auto a = ep.address();
-		m_loopback = a.is_loopback() || (a.is_v6() && a.to_v6().is_v4_mapped() &&
-		                                 asio::ip::make_address_v4(asio::ip::v4_mapped, a.to_v6()).is_loopback());
+	boost::system::error_code errorCode;
+	auto endpoint = m_socket.remote_endpoint(errorCode);
+	if (!errorCode) {
+		m_remote = endpoint.address().to_string() + ":" + std::to_string(endpoint.port());
+		auto address = endpoint.address();
+		m_loopback =
+		    address.is_loopback() || (address.is_v6() && address.to_v6().is_v4_mapped() &&
+		                              asio::ip::make_address_v4(asio::ip::v4_mapped, address.to_v6()).is_loopback());
 	}
-	m_socket.set_option(asio::ip::tcp::no_delay(true), ec);
+	m_socket.set_option(asio::ip::tcp::no_delay(true), errorCode);
 }
 
 Connection::~Connection() = default;
@@ -106,8 +108,8 @@ void Connection::armTimer()
 		return;
 	}
 	m_timer.expires_after(m_idleTimeout);
-	m_timer.async_wait([self = shared_from_this()](boost::system::error_code ec) {
-		if (!ec) {
+	m_timer.async_wait([self = shared_from_this()](boost::system::error_code errorCode) {
+		if (!errorCode) {
 			self->fail("idle timeout");
 		}
 	});
@@ -116,62 +118,62 @@ void Connection::armTimer()
 void Connection::readHeader()
 {
 	asio::async_read(m_socket, asio::buffer(m_header),
-	                 [self = shared_from_this()](boost::system::error_code ec, size_t) {
-		                 if (ec) {
-			                 return self->fail(ec == asio::error::eof ? "disconnected" : ec.message());
+	                 [self = shared_from_this()](boost::system::error_code errorCode, size_t) {
+		                 if (errorCode) {
+			                 return self->fail(errorCode == asio::error::eof ? "disconnected" : errorCode.message());
 		                 }
-		                 const size_t len = size_t(self->m_header[0]) | (size_t(self->m_header[1]) << 8);
-		                 if (len > MAX_FRAME_PAYLOAD) {
+		                 const size_t length = size_t(self->m_header[0]) | (size_t(self->m_header[1]) << 8);
+		                 if (length > MAX_FRAME_PAYLOAD) {
 			                 return self->fail("frame too large");
 		                 }
-		                 self->readBody(len, self->m_header[2]);
+		                 self->readBody(length, self->m_header[2]);
 	                 });
 }
 
-void Connection::readBody(size_t len, uint8_t flags)
+void Connection::readBody(size_t length, uint8_t flags)
 {
-	m_body.resize(len);
+	m_body.resize(length);
 	uint32_t checksum = 0;
 	for (int i = 0; i < 4; ++i) {
 		checksum |= uint32_t(m_header[3 + i]) << (8 * i);
 	}
-	asio::async_read(
-	    m_socket, asio::buffer(m_body),
-	    [self = shared_from_this(), flags, checksum](boost::system::error_code ec, size_t) {
-		    if (ec) {
-			    return self->fail(ec.message());
-		    }
-		    self->armTimer();
-		    std::vector<uint8_t> msg;
-		    try {
-			    if (self->m_assembler.push(flags, checksum, self->m_body.data(), self->m_body.size(), msg) &&
-			        self->m_onMessage) {
-				    self->m_onMessage(std::move(msg));
-			    }
-		    } catch (const std::exception& e) {
-			    return self->fail(std::string("protocol: ") + e.what());
-		    }
-		    if (self->m_open) {
-			    self->readHeader();
-		    }
-	    });
+	asio::async_read(m_socket, asio::buffer(m_body),
+	                 [self = shared_from_this(), flags, checksum](boost::system::error_code errorCode, size_t) {
+		                 if (errorCode) {
+			                 return self->fail(errorCode.message());
+		                 }
+		                 self->armTimer();
+		                 std::vector<uint8_t> assembledMessage;
+		                 try {
+			                 if (self->m_assembler.push(flags, checksum, self->m_body.data(), self->m_body.size(),
+			                                            assembledMessage) &&
+			                     self->m_onMessage) {
+				                 self->m_onMessage(std::move(assembledMessage));
+			                 }
+		                 } catch (const std::exception& exception) {
+			                 return self->fail(std::string("protocol: ") + exception.what());
+		                 }
+		                 if (self->m_open) {
+			                 self->readHeader();
+		                 }
+	                 });
 }
 
 void Connection::send(std::vector<uint8_t> message)
 {
-	asio::post(m_socket.get_executor(), [self = shared_from_this(), m = std::move(message)]() mutable {
+	asio::post(m_socket.get_executor(), [self = shared_from_this(), queuedMessage = std::move(message)]() mutable {
 		if (!self->m_open || self->m_closeAfterWrite) {
 			return;
 		}
 		std::vector<std::vector<uint8_t>> frames;
 		try {
-			frames = splitIntoFrames(m);
-		} catch (const std::exception& e) {
-			return self->fail(e.what());
+			frames = splitIntoFrames(queuedMessage);
+		} catch (const std::exception& exception) {
+			return self->fail(exception.what());
 		}
-		for (auto& f : frames) {
-			self->m_queuedBytes += f.size();
-			self->m_writeQueue.push_back(std::move(f));
+		for (auto& frame : frames) {
+			self->m_queuedBytes += frame.size();
+			self->m_writeQueue.push_back(std::move(frame));
 		}
 		if (self->m_queuedBytes > MAX_SEND_QUEUE_BYTES) {
 			return self->fail("send queue overflow");
@@ -193,12 +195,12 @@ void Connection::doWrite()
 	}
 	m_writing = true;
 	asio::async_write(m_socket, asio::buffer(m_writeQueue.front()),
-	                  [self = shared_from_this()](boost::system::error_code ec, size_t n) {
-		                  if (ec || !self->m_open) {
+	                  [self = shared_from_this()](boost::system::error_code errorCode, size_t bytesWritten) {
+		                  if (errorCode || !self->m_open) {
 			                  self->m_writing = false;
-			                  return self->fail(ec ? ec.message() : "closed");
+			                  return self->fail(errorCode ? errorCode.message() : "closed");
 		                  }
-		                  self->m_queuedBytes -= n;
+		                  self->m_queuedBytes -= bytesWritten;
 		                  self->m_writeQueue.pop_front();
 		                  self->doWrite();
 	                  });
@@ -224,17 +226,17 @@ void Connection::fail(const std::string& reason)
 		return;
 	}
 	m_open = false;
-	boost::system::error_code ec;
+	boost::system::error_code errorCode;
 	m_timer.cancel();
-	m_socket.shutdown(asio::ip::tcp::socket::shutdown_both, ec);
-	m_socket.close(ec);
+	m_socket.shutdown(asio::ip::tcp::socket::shutdown_both, errorCode);
+	m_socket.close(errorCode);
 	if (!m_writing) {
 		m_writeQueue.clear(); // an in-flight async_write still references the front buffer
 	}
-	auto cb = std::move(m_onClose);
+	auto callback = std::move(m_onClose);
 	m_onMessage = nullptr;
-	if (cb) {
-		cb(reason);
+	if (callback) {
+		callback(reason);
 	}
 }
 

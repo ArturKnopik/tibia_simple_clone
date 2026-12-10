@@ -21,33 +21,33 @@ void writeText(const std::filesystem::path& file, const std::string& text)
 
 TEST(ClientSettings, MissingFileGivesDefaults)
 {
-	ClientSettings s;
-	s.fontSize = 3;
+	ClientSettings settings;
+	settings.fontSize = 3;
 	std::string error;
-	EXPECT_TRUE(loadSettings(tempFile("g2d_no_such_settings.json"), s, error));
-	EXPECT_EQ(s, ClientSettings{});
+	EXPECT_TRUE(loadSettings(tempFile("g2d_no_such_settings.json"), settings, error));
+	EXPECT_EQ(settings, ClientSettings{});
 }
 
 TEST(ClientSettings, SaveLoadRoundTrip)
 {
 	const auto file = tempFile("g2d_settings_roundtrip.json");
-	ClientSettings s;
-	s.hudScale = 1.5f;
-	s.fontSize = 16;
-	s.windowOpacity = 60;
-	s.showFps = false;
-	s.showNames = false;
-	s.vsync = true;
-	s.fpsLimit = 120;
-	s.debug = true;
-	s.fullscreen = true;
-	s.resizableWindow = true;
-	s.chatPinned = false;
+	ClientSettings settings;
+	settings.hudScale = 1.5f;
+	settings.fontSize = 16;
+	settings.windowOpacity = 60;
+	settings.showFps = false;
+	settings.showNames = false;
+	settings.vsync = true;
+	settings.fpsLimit = 120;
+	settings.debug = true;
+	settings.fullscreen = true;
+	settings.resizableWindow = true;
+	settings.chatPinned = false;
 	std::string error;
-	ASSERT_TRUE(saveSettings(file, s, error)) << error;
+	ASSERT_TRUE(saveSettings(file, settings, error)) << error;
 	ClientSettings loaded;
 	ASSERT_TRUE(loadSettings(file, loaded, error)) << error;
-	EXPECT_EQ(loaded, s);
+	EXPECT_EQ(loaded, settings);
 	std::filesystem::remove(file);
 }
 
@@ -55,15 +55,15 @@ TEST(ClientSettings, ClampsAndIgnoresWrongTypes)
 {
 	const auto file = tempFile("g2d_settings_bad.json");
 	writeText(file, R"({"hudScale": 9, "fontSize": 2, "fpsLimit": 5000, "showNames": "yes", "unknown": 1})");
-	ClientSettings s;
+	ClientSettings settings;
 	std::string error;
-	ASSERT_TRUE(loadSettings(file, s, error));
-	EXPECT_FLOAT_EQ(s.hudScale, ClientSettings::MAX_HUD_SCALE);
-	EXPECT_EQ(s.fontSize, ClientSettings::MIN_FONT_SIZE);
-	EXPECT_EQ(s.fpsLimit, ClientSettings::MAX_FPS);
-	EXPECT_TRUE(s.showNames); // wrong type: default kept
+	ASSERT_TRUE(loadSettings(file, settings, error));
+	EXPECT_FLOAT_EQ(settings.hudScale, ClientSettings::MAX_HUD_SCALE);
+	EXPECT_EQ(settings.fontSize, ClientSettings::MIN_FONT_SIZE);
+	EXPECT_EQ(settings.fpsLimit, ClientSettings::MAX_FPS);
+	EXPECT_TRUE(settings.showNames); // wrong type: default kept
 	writeText(file, "{not json");
-	EXPECT_FALSE(loadSettings(file, s, error));
+	EXPECT_FALSE(loadSettings(file, settings, error));
 	EXPECT_FALSE(error.empty());
 	std::filesystem::remove(file);
 }

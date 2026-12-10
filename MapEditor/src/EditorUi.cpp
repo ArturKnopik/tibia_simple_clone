@@ -21,38 +21,39 @@ constexpr int TRANSITION_COUNT = 5;
 constexpr float PALETTE_CELL = 44.f;
 
 // Draws an item sprite through the raw ImGui API (UV-based); works across imgui-sfml versions.
-void itemImage(const SpriteAtlas& atlas, const ItemType& t, float size)
+void itemImage(const SpriteAtlas& atlas, const ItemType& itemType, float size)
 {
-	const sf::Texture* tex = atlas.sheet(t.sprite.sheet);
-	if (!tex) {
+	const sf::Texture* texture = atlas.sheet(itemType.sprite.sheet);
+	if (!texture) {
 		ImGui::Dummy(ImVec2(size, size));
 		return;
 	}
-	const sf::IntRect r = atlas.spriteRect(t);
-	const sf::Vector2f ts(tex->getSize());
-	ImGui::Image(ImTextureID(tex->getNativeHandle()), ImVec2(size, size),
-	             ImVec2(r.position.x / ts.x, r.position.y / ts.y),
-	             ImVec2((r.position.x + r.size.x) / ts.x, (r.position.y + r.size.y) / ts.y));
+	const sf::IntRect rectangle = atlas.spriteRect(itemType);
+	const sf::Vector2f textureSize(texture->getSize());
+	ImGui::Image(ImTextureID(texture->getNativeHandle()), ImVec2(size, size),
+	             ImVec2(rectangle.position.x / textureSize.x, rectangle.position.y / textureSize.y),
+	             ImVec2((rectangle.position.x + rectangle.size.x) / textureSize.x,
+	                    (rectangle.position.y + rectangle.size.y) / textureSize.y));
 }
 
 // Text input bound to a std::string; returns true when edited.
 template <size_t N>
 bool inputString(const char* label, std::string& value)
 {
-	char buf[N];
-	std::snprintf(buf, sizeof(buf), "%s", value.c_str());
-	if (!ImGui::InputText(label, buf, sizeof(buf))) {
+	char buffer[N];
+	std::snprintf(buffer, sizeof(buffer), "%s", value.c_str());
+	if (!ImGui::InputText(label, buffer, sizeof(buffer))) {
 		return false;
 	}
-	value = buf;
+	value = buffer;
 	return true;
 }
 
-std::string stackLabel(size_t index, const Item& it, const ItemType* ty)
+std::string stackLabel(size_t index, const Item& item, const ItemType* itemType)
 {
-	return std::format("{}. [{}] {} #{}{}{}{}", index, ty ? itemKindName(ty->kind) : "?", ty ? ty->name : "?",
-	                   it.typeId, ty && ty->blocking ? " (block)" : "", it.transition ? " ->" : "",
-	                   it.actionId ? " (A)" : "");
+	return std::format("{}. [{}] {} #{}{}{}{}", index, itemType ? itemKindName(itemType->kind) : "?",
+	                   itemType ? itemType->name : "?", item.typeId, itemType && itemType->blocking ? " (block)" : "",
+	                   item.transition ? " ->" : "", item.actionId ? " (A)" : "");
 }
 
 } // namespace
@@ -117,16 +118,16 @@ void EditorApp::uiEditMenu()
 	if (ImGui::MenuItem("Redo", "Ctrl+Y", false, m_document.canRedo())) {
 		m_document.redo();
 	}
-	const TileRange s = selectionRange();
+	const TileRange selection = selectionRange();
 	if (ImGui::MenuItem("Copy", "Ctrl+C", false, m_hasSelection)) {
-		m_document.copy(s.x0, s.y0, s.x1, s.y1, m_floor);
+		m_document.copy(selection.minX, selection.minY, selection.maxX, selection.maxY, m_floor);
 	}
 	if (ImGui::MenuItem("Cut", "Ctrl+X", false, m_hasSelection)) {
-		m_document.cut(s.x0, s.y0, s.x1, s.y1, m_floor);
+		m_document.cut(selection.minX, selection.minY, selection.maxX, selection.maxY, m_floor);
 	}
 	ImGui::MenuItem("Paste at cursor", "Ctrl+V", false, false);
 	if (ImGui::MenuItem("Delete selection", "Del", false, m_hasSelection)) {
-		m_document.erase(s.x0, s.y0, s.x1, s.y1, m_floor);
+		m_document.erase(selection.minX, selection.minY, selection.maxX, selection.maxY, m_floor);
 	}
 	ImGui::EndMenu();
 }
@@ -169,7 +170,7 @@ void EditorApp::uiMapMenu()
 // Copies the current map properties into the popup buffers.
 void EditorApp::requestPropertiesPopup()
 {
-	m_openPropsPopup = true;
+	m_openPropertiesPopup = true;
 	std::snprintf(m_newMapId, sizeof(m_newMapId), "%s", m_document.map.id.c_str());
 	std::snprintf(m_newMapName, sizeof(m_newMapName), "%s", m_document.map.name.c_str());
 }
@@ -209,13 +210,13 @@ void EditorApp::uiToolButtons()
 
 void EditorApp::uiFlagBrush()
 {
-	int f = m_flagBrush;
-	ImGui::RadioButton("Protection zone", &f, TILE_PROTECTION_ZONE);
+	int flags = m_flagBrush;
+	ImGui::RadioButton("Protection zone", &flags, TILE_PROTECTION_ZONE);
 	ImGui::SameLine();
-	ImGui::RadioButton("No logout", &f, TILE_NO_LOGOUT);
+	ImGui::RadioButton("No logout", &flags, TILE_NO_LOGOUT);
 	ImGui::SameLine();
-	ImGui::RadioButton("Invisible wall", &f, TILE_BLOCK_PATH);
-	m_flagBrush = uint8_t(f);
+	ImGui::RadioButton("Invisible wall", &flags, TILE_BLOCK_PATH);
+	m_flagBrush = uint8_t(flags);
 	ImGui::TextDisabled("Left: set flag, right: clear flag");
 }
 
@@ -251,35 +252,36 @@ void EditorApp::uiPalette()
 	ImGui::BeginChild("items");
 	const int perRow = std::max(1, int(ImGui::GetContentRegionAvail().x / PALETTE_CELL));
 	int shown = 0;
-	for (const ItemType* t : m_types.all()) {
-		if (paletteMatches(*t)) {
-			uiPaletteItem(*t, shown++, perRow);
+	for (const ItemType* itemType : m_types.all()) {
+		if (paletteMatches(*itemType)) {
+			uiPaletteItem(*itemType, shown++, perRow);
 		}
 	}
 	ImGui::EndChild();
 	ImGui::End();
 }
 
-bool EditorApp::paletteMatches(const ItemType& t) const
+bool EditorApp::paletteMatches(const ItemType& itemType) const
 {
-	if (m_paletteKind >= 0 && int(t.kind) != m_paletteKind) {
+	if (m_paletteKind >= 0 && int(itemType.kind) != m_paletteKind) {
 		return false;
 	}
-	return m_search[0] == '\0' || t.name.find(m_search) != std::string::npos;
+	return m_search[0] == '\0' || itemType.name.find(m_search) != std::string::npos;
 }
 
-void EditorApp::uiPaletteItem(const ItemType& t, int index, int perRow)
+void EditorApp::uiPaletteItem(const ItemType& itemType, int index, int perRow)
 {
 	if (index % perRow != 0) {
 		ImGui::SameLine();
 	}
-	const sf::Color frame = t.id == m_brushItem ? sf::Color(255, 200, 0) : sf::Color(50, 50, 60);
-	if (ImGui::ImageButton(("##it" + std::to_string(t.id)).c_str(), itemSprite(t), {32, 32}, frame)) {
-		m_brushItem = t.id;
+	const sf::Color frame = itemType.id == m_brushItem ? sf::Color(255, 200, 0) : sf::Color(50, 50, 60);
+	if (ImGui::ImageButton(("##it" + std::to_string(itemType.id)).c_str(), itemSprite(itemType), {32, 32}, frame)) {
+		m_brushItem = itemType.id;
 		m_tool = Tool::Brush;
 	}
 	if (ImGui::IsItemHovered()) {
-		ImGui::SetTooltip("#%d %s [%s]%s", t.id, t.name.c_str(), itemKindName(t.kind), t.blocking ? " blocking" : "");
+		ImGui::SetTooltip("#%d %s [%s]%s", itemType.id, itemType.name.c_str(), itemKindName(itemType.kind),
+		                  itemType.blocking ? " blocking" : "");
 	}
 }
 
@@ -290,67 +292,68 @@ void EditorApp::uiItemTypeEditor()
 	ImGui::SetNextWindowPos(ImVec2(0, 505), ImGuiCond_FirstUseEver);
 	ImGui::SetNextWindowSize(ImVec2(290, 360), ImGuiCond_FirstUseEver);
 	ImGui::Begin("Item type");
-	if (ItemType* t = m_types.getMutable(m_brushItem)) {
-		uiItemTypeFields(*t);
+	if (ItemType* itemType = m_types.getMutable(m_brushItem)) {
+		uiItemTypeFields(*itemType);
 	}
 	uiItemTypeButtons();
 	ImGui::End();
 }
 
-void EditorApp::uiItemTypeFields(ItemType& t)
+void EditorApp::uiItemTypeFields(ItemType& itemType)
 {
-	itemImage(m_atlas, t, 48);
+	itemImage(m_atlas, itemType, 48);
 	ImGui::SameLine();
-	ImGui::Text("ID %d", t.id);
-	inputString<64>("Name", t.name);
-	int kind = int(t.kind);
+	ImGui::Text("ID %d", itemType.id);
+	inputString<64>("Name", itemType.name);
+	int kind = int(itemType.kind);
 	if (ImGui::Combo("Layer", &kind, kLayerNames, LAYER_COUNT)) {
-		t.kind = ItemKind(kind);
+		itemType.kind = ItemKind(kind);
 	}
-	uiSheetCombo(t);
-	if (ImGui::InputInt("Sprite", &t.sprite.index)) {
-		t.sprite.index = std::clamp(t.sprite.index, 0, std::max(0, m_atlas.cellCount(t.sprite.sheet) - 1));
+	uiSheetCombo(itemType);
+	if (ImGui::InputInt("Sprite", &itemType.sprite.index)) {
+		itemType.sprite.index =
+		    std::clamp(itemType.sprite.index, 0, std::max(0, m_atlas.cellCount(itemType.sprite.sheet) - 1));
 	}
-	if (ImGui::InputInt("Frames", &t.sprite.frames)) {
-		t.sprite.frames = std::clamp(t.sprite.frames, 1, 16);
+	if (ImGui::InputInt("Frames", &itemType.sprite.frames)) {
+		itemType.sprite.frames = std::clamp(itemType.sprite.frames, 1, 16);
 	}
-	if (ImGui::InputInt("Frame ms", &t.sprite.frameMs)) {
-		t.sprite.frameMs = std::max(16, t.sprite.frameMs);
+	if (ImGui::InputInt("Frame ms", &itemType.sprite.frameMilliseconds)) {
+		itemType.sprite.frameMilliseconds = std::max(16, itemType.sprite.frameMilliseconds);
 	}
-	ImGui::Checkbox("Blocking (collision)", &t.blocking);
-	ImGui::Checkbox("Movable", &t.movable);
-	ImGui::Checkbox("Stackable", &t.stackable);
-	ImGui::SliderInt("Elevation px", &t.elevation, 0, 24);
-	ImGui::TextDisabled("File: Data/%s", t.file.empty() ? "items.json" : t.file.c_str());
+	ImGui::Checkbox("Blocking (collision)", &itemType.blocking);
+	ImGui::Checkbox("Movable", &itemType.movable);
+	ImGui::Checkbox("Stackable", &itemType.stackable);
+	ImGui::SliderInt("Elevation px", &itemType.elevation, 0, 24);
+	ImGui::TextDisabled("File: Data/%s", itemType.file.empty() ? "items.json" : itemType.file.c_str());
 }
 
-void EditorApp::uiSheetCombo(ItemType& t)
+void EditorApp::uiSheetCombo(ItemType& itemType)
 {
 	std::vector<const char*> names;
 	int current = 0;
 	for (const auto& [name, path] : m_types.sheets) {
-		if (name == t.sprite.sheet) {
+		if (name == itemType.sprite.sheet) {
 			current = int(names.size());
 		}
 		names.push_back(name.c_str());
 	}
 	if (!names.empty() && ImGui::Combo("Sheet", &current, names.data(), int(names.size()))) {
-		t.sprite.sheet = names[current];
+		itemType.sprite.sheet = names[current];
 	}
 }
 
 void EditorApp::uiItemTypeButtons()
 {
 	if (ImGui::Button("New type")) {
-		ItemType nt;
-		nt.id = m_types.nextFreeId();
-		nt.name = "new item";
-		nt.sprite.sheet = m_types.sheets.empty() ? "" : m_types.sheets.begin()->first;
+		ItemType itemType;
+		itemType.id = m_types.nextFreeId();
+		itemType.name = "new item";
+		itemType.sprite.sheet = m_types.sheets.empty() ? "" : m_types.sheets.begin()->first;
 		// same sub-file as the selected type, so related types stay together
 		const ItemType* selected = m_types.get(m_brushItem);
-		nt.file = selected && !selected->file.empty() ? selected->file : "items/new.json";
-		m_types.add(nt);
-		m_brushItem = nt.id;
+		itemType.file = selected && !selected->file.empty() ? selected->file : "items/new.json";
+		m_types.add(itemType);
+		m_brushItem = itemType.id;
 	}
 	ImGui::SameLine();
 	if (ImGui::Button("Save items.json")) {
@@ -376,139 +379,140 @@ void EditorApp::uiTileInspector()
 	ImGui::End();
 }
 
-void EditorApp::uiTileDetails(const Position& p)
+void EditorApp::uiTileDetails(const Position& position)
 {
-	ImGui::Text("Tile %d,%d,%d", p.x, p.y, p.z);
-	const Tile* t = m_document.map.getTile(p);
-	if (!t) {
+	ImGui::Text("Tile %d,%d,%d", position.x, position.y, position.z);
+	const Tile* tile = m_document.map.getTile(position);
+	if (!tile) {
 		ImGui::TextDisabled("(empty)");
 		if (ImGui::Button("Add brush item here")) {
-			m_document.placeItem(p, Item(m_brushItem));
+			m_document.placeItem(position, Item(m_brushItem));
 		}
 		return;
 	}
-	ImGui::Text("Walkable: %s   Ground: %s", t->isWalkable(m_types) ? "yes" : "NO",
-	            t->hasGround(m_types) ? "yes" : "no");
-	uiTileFlags(p, *t);
-	uiStackList(*t);
-	uiStackButtons(p);
-	uiItemProperties(p);
+	ImGui::Text("Walkable: %s   Ground: %s", tile->isWalkable(m_types) ? "yes" : "NO",
+	            tile->hasGround(m_types) ? "yes" : "no");
+	uiTileFlags(position, *tile);
+	uiStackList(*tile);
+	uiStackButtons(position);
+	uiItemProperties(position);
 }
 
-void EditorApp::uiTileFlags(const Position& p, const Tile& t)
+void EditorApp::uiTileFlags(const Position& position, const Tile& tile)
 {
-	int flags = t.flags;
+	int flags = tile.flags;
 	bool changed = ImGui::CheckboxFlags("PZ", &flags, TILE_PROTECTION_ZONE);
 	ImGui::SameLine();
 	changed |= ImGui::CheckboxFlags("No logout", &flags, TILE_NO_LOGOUT);
 	ImGui::SameLine();
 	changed |= ImGui::CheckboxFlags("Invisible wall", &flags, TILE_BLOCK_PATH);
 	if (changed) {
-		m_document.setFlags(p, uint8_t(flags));
+		m_document.setFlags(position, uint8_t(flags));
 	}
 }
 
-void EditorApp::uiStackList(const Tile& t)
+void EditorApp::uiStackList(const Tile& tile)
 {
 	ImGui::SeparatorText("Stack (render order: bottom -> top)");
-	for (size_t i = 0; i < t.items().size(); ++i) {
-		const Item& it = t.items()[i];
-		const ItemType* ty = m_types.get(it.typeId);
+	for (size_t i = 0; i < tile.items().size(); ++i) {
+		const Item& item = tile.items()[i];
+		const ItemType* itemType = m_types.get(item.typeId);
 		ImGui::PushID(int(i));
-		if (ty) {
-			itemImage(m_atlas, *ty, 20);
+		if (itemType) {
+			itemImage(m_atlas, *itemType, 20);
 			ImGui::SameLine();
 		}
-		if (ImGui::Selectable(stackLabel(i, it, ty).c_str(), m_selectedItem == int(i))) {
+		if (ImGui::Selectable(stackLabel(i, item, itemType).c_str(), m_selectedItem == int(i))) {
 			m_selectedItem = int(i);
 		}
 		ImGui::PopID();
 	}
-	if (m_selectedItem >= int(t.items().size())) {
+	if (m_selectedItem >= int(tile.items().size())) {
 		m_selectedItem = -1;
 	}
 }
 
-void EditorApp::uiStackButtons(const Position& p)
+void EditorApp::uiStackButtons(const Position& position)
 {
 	if (m_selectedItem >= 0) {
-		if (ImGui::Button("Up") && m_document.shiftItem(p, m_selectedItem, 1)) {
+		if (ImGui::Button("Up") && m_document.shiftItem(position, m_selectedItem, 1)) {
 			++m_selectedItem;
 		}
 		ImGui::SameLine();
-		if (ImGui::Button("Down") && m_document.shiftItem(p, m_selectedItem, -1)) {
+		if (ImGui::Button("Down") && m_document.shiftItem(position, m_selectedItem, -1)) {
 			--m_selectedItem;
 		}
 		ImGui::SameLine();
 		if (ImGui::Button("Delete")) {
-			m_document.removeItemAt(p, m_selectedItem);
+			m_document.removeItemAt(position, m_selectedItem);
 			m_selectedItem = -1;
 		}
 	}
 	if (ImGui::Button("Add brush item here")) {
-		m_document.placeItem(p, Item(m_brushItem));
+		m_document.placeItem(position, Item(m_brushItem));
 	}
 	ImGui::SameLine();
 	if (ImGui::Button("Clear tile")) {
-		m_document.clearTile(p);
+		m_document.clearTile(position);
 		m_selectedItem = -1;
 	}
 }
 
 // Edits a copy of the selected item and writes it back (one undo step) when anything changed.
-void EditorApp::uiItemProperties(const Position& p)
+void EditorApp::uiItemProperties(const Position& position)
 {
-	const Tile* t = m_document.map.getTile(p); // re-read: the stack buttons may have changed the tile
-	if (!t || m_selectedItem < 0 || size_t(m_selectedItem) >= t->items().size()) {
+	const Tile* tile = m_document.map.getTile(position); // re-read: the stack buttons may have changed the tile
+	if (!tile || m_selectedItem < 0 || size_t(m_selectedItem) >= tile->items().size()) {
 		return;
 	}
 	ImGui::SeparatorText("Item properties");
-	Item it = t->items()[m_selectedItem];
+	Item item = tile->items()[m_selectedItem];
 	bool modified = false;
-	int count = it.count, actionId = it.actionId;
+	int count = item.count, actionId = item.actionId;
 	if (ImGui::InputInt("Count", &count)) {
-		it.count = uint16_t(std::clamp(count, 1, int(m_types.maxStackOf(it.typeId))));
+		item.count = uint16_t(std::clamp(count, 1, int(m_types.maxStackOf(item.typeId))));
 		modified = true;
 	}
 	if (ImGui::InputInt("Action id (Lua)", &actionId)) {
-		it.actionId = uint16_t(std::clamp(actionId, 0, 65535));
+		item.actionId = uint16_t(std::clamp(actionId, 0, 65535));
 		modified = true;
 	}
-	modified |= uiTransitionEditor(p, it);
-	modified |= uiCustomProperties(it);
+	modified |= uiTransitionEditor(position, item);
+	modified |= uiCustomProperties(item);
 	if (modified) {
-		m_document.replaceItem(p, m_selectedItem, it);
+		m_document.replaceItem(position, m_selectedItem, item);
 	}
 }
 
-bool EditorApp::uiTransitionEditor(const Position& p, Item& it)
+bool EditorApp::uiTransitionEditor(const Position& position, Item& item)
 {
 	bool modified = false;
-	int type = it.transition ? int(it.transition->type) : 0;
+	int type = item.transition ? int(item.transition->type) : 0;
 	if (ImGui::Combo("Transition", &type, kTransitionNames, TRANSITION_COUNT)) {
 		if (type == 0) {
-			it.transition.reset();
+			item.transition.reset();
 		} else {
-			if (!it.transition) {
-				it.transition = Transition{TransitionType::None, p};
+			if (!item.transition) {
+				item.transition = Transition{TransitionType::None, position};
 			}
-			it.transition->type = TransitionType(type);
+			item.transition->type = TransitionType(type);
 		}
 		modified = true;
 	}
-	if (it.transition) {
-		modified |= uiTransitionDestination(*it.transition);
+	if (item.transition) {
+		modified |= uiTransitionDestination(*item.transition);
 	}
 	return modified;
 }
 
-bool EditorApp::uiTransitionDestination(Transition& tr)
+bool EditorApp::uiTransitionDestination(Transition& transition)
 {
 	bool modified = false;
-	int d[3] = {tr.dest.x, tr.dest.y, tr.dest.z};
-	if (ImGui::InputInt3("Destination", d)) {
-		tr.dest = {uint16_t(std::clamp(d[0], 0, 65535)), uint16_t(std::clamp(d[1], 0, 65535)),
-		           uint8_t(std::clamp(d[2], 0, MAX_Z))};
+	int destination[3] = {transition.destination.x, transition.destination.y, transition.destination.z};
+	if (ImGui::InputInt3("Destination", destination)) {
+		transition.destination = {uint16_t(std::clamp(destination[0], 0, 65535)),
+		                          uint16_t(std::clamp(destination[1], 0, 65535)),
+		                          uint8_t(std::clamp(destination[2], 0, MAX_Z))};
 		modified = true;
 	}
 	if (ImGui::Button(m_pickingDest ? "Click a tile on the map..." : "Pick destination on map")) {
@@ -516,33 +520,33 @@ bool EditorApp::uiTransitionDestination(Transition& tr)
 	}
 	ImGui::SameLine();
 	if (ImGui::Button("Go to dest")) {
-		m_floor = tr.dest.z;
-		centerOn(tr.dest);
+		m_floor = transition.destination.z;
+		centerOn(transition.destination);
 	}
 	return modified;
 }
 
-bool EditorApp::uiCustomProperties(Item& it)
+bool EditorApp::uiCustomProperties(Item& item)
 {
 	ImGui::SeparatorText("Custom properties");
 	bool modified = false;
-	for (size_t i = 0; i < it.props.size(); ++i) {
+	for (size_t i = 0; i < item.properties.size(); ++i) {
 		ImGui::PushID(int(1000 + i));
 		ImGui::SetNextItemWidth(90);
-		modified |= inputString<64>("##k", it.props[i].first);
+		modified |= inputString<64>("##k", item.properties[i].first);
 		ImGui::SameLine();
 		ImGui::SetNextItemWidth(150);
-		modified |= inputString<128>("##v", it.props[i].second);
+		modified |= inputString<128>("##v", item.properties[i].second);
 		ImGui::SameLine();
 		const bool remove = ImGui::SmallButton("x");
 		ImGui::PopID();
 		if (remove) {
-			it.props.erase(it.props.begin() + std::ptrdiff_t(i));
+			item.properties.erase(item.properties.begin() + std::ptrdiff_t(i));
 			return true;
 		}
 	}
 	if (ImGui::SmallButton("+ property")) {
-		it.props.emplace_back("key", "value");
+		item.properties.emplace_back("key", "value");
 		modified = true;
 	}
 	return modified;
@@ -554,8 +558,8 @@ void EditorApp::uiValidation()
 		return;
 	}
 	ImGui::SeparatorText("Validation");
-	for (const auto& v : m_validation) {
-		ImGui::TextColored(ImVec4(1, 0.5f, 0.4f, 1), "%s", v.c_str());
+	for (const auto& problem : m_validation) {
+		ImGui::TextColored(ImVec4(1, 0.5f, 0.4f, 1), "%s", problem.c_str());
 	}
 }
 
@@ -563,17 +567,17 @@ void EditorApp::uiValidation()
 
 void EditorApp::uiStatus()
 {
-	const ImVec2 ds = ImGui::GetIO().DisplaySize;
-	ImGui::SetNextWindowPos(ImVec2(0, ds.y - 28));
-	ImGui::SetNextWindowSize(ImVec2(ds.x, 28));
+	const ImVec2 displaySize = ImGui::GetIO().DisplaySize;
+	ImGui::SetNextWindowPos(ImVec2(0, displaySize.y - 28));
+	ImGui::SetNextWindowSize(ImVec2(displaySize.x, 28));
 	ImGui::Begin("##status", nullptr,
 	             ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoSavedSettings);
-	const auto p = mouseTile();
-	const std::string tile = p ? p->str() : "-";
+	const auto tilePosition = mouseTile();
+	const std::string tile = tilePosition ? tilePosition->str() : "-";
 	const char* message = m_messageTime.getElapsedTime().asSeconds() < 6 ? m_message.c_str() : "";
 	std::string chunk = "-";
-	if (p) {
-		const ChunkKey key = Map::chunkKeyOf(*p);
+	if (tilePosition) {
+		const ChunkKey key = Map::chunkKeyOf(*tilePosition);
 		chunk = std::to_string(Map::chunkX(key)) + "," + std::to_string(Map::chunkY(key)) +
 		        (m_document.map.isChunkPermanent(key) ? " permanent" : "");
 	}

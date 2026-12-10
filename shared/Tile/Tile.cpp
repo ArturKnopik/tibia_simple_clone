@@ -4,10 +4,10 @@
 
 namespace g2d {
 
-ItemKind Tile::kindOf(const Item& it, const ItemTypes& types)
+ItemKind Tile::kindOf(const Item& item, const ItemTypes& types)
 {
-	const ItemType* t = types.get(it.typeId);
-	return t ? t->kind : ItemKind::Common;
+	const ItemType* itemType = types.get(item.typeId);
+	return itemType ? itemType->kind : ItemKind::Common;
 }
 
 size_t Tile::addItem(const Item& item, const ItemTypes& types)
@@ -22,12 +22,12 @@ size_t Tile::addItem(const Item& item, const ItemTypes& types)
 		return 0;
 	}
 	// insert after the last item whose kind <= new kind
-	size_t idx = 0;
-	while (idx < m_items.size() && kindOf(m_items[idx], types) <= kind) {
-		++idx;
+	size_t index = 0;
+	while (index < m_items.size() && kindOf(m_items[index], types) <= kind) {
+		++index;
 	}
-	m_items.insert(m_items.begin() + static_cast<std::ptrdiff_t>(idx), item);
-	return idx;
+	m_items.insert(m_items.begin() + static_cast<std::ptrdiff_t>(index), item);
+	return index;
 }
 
 size_t Tile::newStacksNeeded(const Item& item, const ItemTypes& types) const
@@ -116,11 +116,11 @@ bool Tile::shiftItem(size_t index, int delta, const ItemTypes& types)
 
 bool Tile::removeCreature(uint32_t id)
 {
-	auto it = std::find(m_creatures.begin(), m_creatures.end(), id);
-	if (it == m_creatures.end()) {
+	auto found = std::find(m_creatures.begin(), m_creatures.end(), id);
+	if (found == m_creatures.end()) {
 		return false;
 	}
-	m_creatures.erase(it);
+	m_creatures.erase(found);
 	return true;
 }
 
@@ -133,9 +133,9 @@ bool Tile::hasGround(const ItemTypes& types) const
 
 bool Tile::hasBlockingItem(const ItemTypes& types) const
 {
-	for (auto& it : m_items) {
-		const ItemType* t = types.get(it.typeId);
-		if (t && t->blocking) {
+	for (auto& item : m_items) {
+		const ItemType* itemType = types.get(item.typeId);
+		if (itemType && itemType->blocking) {
 			return true;
 		}
 	}
@@ -149,20 +149,20 @@ bool Tile::isWalkable(const ItemTypes& types) const
 
 int Tile::elevation(const ItemTypes& types) const
 {
-	int e = 0;
-	for (auto& it : m_items) {
-		if (const ItemType* t = types.get(it.typeId)) {
-			e += t->elevation;
+	int elevationSum = 0;
+	for (auto& item : m_items) {
+		if (const ItemType* itemType = types.get(item.typeId)) {
+			elevationSum += itemType->elevation;
 		}
 	}
-	return std::min(e, 24);
+	return std::min(elevationSum, 24);
 }
 
 const Item* Tile::transitionItem() const
 {
-	for (auto it = m_items.rbegin(); it != m_items.rend(); ++it) {
-		if (it->transition && it->transition->type != TransitionType::None) {
-			return &*it;
+	for (auto reverseItem = m_items.rbegin(); reverseItem != m_items.rend(); ++reverseItem) {
+		if (reverseItem->transition && reverseItem->transition->type != TransitionType::None) {
+			return &*reverseItem;
 		}
 	}
 	return nullptr;
@@ -170,9 +170,9 @@ const Item* Tile::transitionItem() const
 
 const Item* Tile::actionItem() const
 {
-	for (auto it = m_items.rbegin(); it != m_items.rend(); ++it) {
-		if (it->actionId) {
-			return &*it;
+	for (auto reverseItem = m_items.rbegin(); reverseItem != m_items.rend(); ++reverseItem) {
+		if (reverseItem->actionId) {
+			return &*reverseItem;
 		}
 	}
 	return nullptr;

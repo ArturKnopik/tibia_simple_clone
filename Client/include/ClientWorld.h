@@ -19,28 +19,29 @@ using ClientClock = std::chrono::steady_clock;
 struct ClientCreature
 {
 	CreatureInfo info;
-	Position pos;
+	Position position;
 	Position from;
 	ClientClock::time_point walkStart{};
-	int walkMs = 0;
+	int walkMilliseconds = 0;
 	std::string speech;
 	ClientClock::time_point speechUntil{};
 
 	// 0..1 progress of the current step, 1 when idle
 	float walkProgress(ClientClock::time_point now) const
 	{
-		if (walkMs <= 0) {
+		if (walkMilliseconds <= 0) {
 			return 1.f;
 		}
-		const float t = std::chrono::duration<float, std::milli>(now - walkStart).count() / float(walkMs);
-		return t >= 1.f ? 1.f : (t < 0.f ? 0.f : t);
+		const float progress =
+		    std::chrono::duration<float, std::milli>(now - walkStart).count() / float(walkMilliseconds);
+		return progress >= 1.f ? 1.f : (progress < 0.f ? 0.f : progress);
 	}
 };
 
 // A magic effect playing on a tile (frames and timing from Data/assets.json).
 struct ClientEffect
 {
-	Position pos;
+	Position position;
 	EffectId id;
 	ClientClock::time_point start;
 	std::chrono::milliseconds duration; // all frames once
@@ -54,14 +55,14 @@ struct ClientMissile
 	Position to;
 	MissileId type;
 	ClientClock::time_point start;
-	int msPerTile = 60; // Assets::missileMsPerTile
+	int millisecondsPerTile = 60; // Assets::missileMsPerTile
 
 	std::chrono::milliseconds flightTime() const; // proportional to the distance, at least one tile
 };
 
 struct AnimatedText
 {
-	Position pos;
+	Position position;
 	TextColor color;
 	std::string text;
 	ClientClock::time_point start;
@@ -89,7 +90,7 @@ public:
 	ClientWorld(const ItemTypes& types, const Assets& assets) : m_types(types), m_assets(assets) {}
 
 	// Returns false for unknown opcodes. Throws ProtocolError on malformed data.
-	bool handle(ServerOp op, NetworkMessage& r);
+	bool handle(ServerOp operation, NetworkMessage& incomingMessage);
 
 	uint32_t selfId = 0;
 	Position center;            // authoritative player position
@@ -111,54 +112,59 @@ public:
 	size_t slicesReceived = 0;
 
 	const std::unordered_map<Position, NetTile, PositionHash>& tiles() const { return m_tiles; }
-	const NetTile* tile(const Position& p) const
+	const NetTile* tile(const Position& position) const
 	{
-		auto it = m_tiles.find(p);
-		return it == m_tiles.end() ? nullptr : &it->second;
+		auto found = m_tiles.find(position);
+		return found == m_tiles.end() ? nullptr : &found->second;
 	}
-	std::unordered_map<uint32_t, ClientCreature>& creatures() { return m_creatures; }
+	std::unordered_map<uint32_t, ClientCreature>& creatures() { return m_creatures; } // on the map, in view
+	// Every creature the server has sent in full and not told us to forget (see MAX_KNOWN_CREATURES).
+	const std::unordered_map<uint32_t, CreatureInfo>& knownCreatures() const { return m_known; }
 	const ClientCreature* self() const
 	{
-		auto it = m_creatures.find(selfId);
-		return it == m_creatures.end() ? nullptr : &it->second;
+		auto found = m_creatures.find(selfId);
+		return found == m_creatures.end() ? nullptr : &found->second;
 	}
-	bool isBlocked(const Position& p) const; // client-side hint only (debug overlay)
+	bool isBlocked(const Position& position) const; // client-side hint only (debug overlay)
 	int firstVisibleFloor() const;
 	void addChat(std::string text, MessageType type);
 	void pruneEffects(ClientClock::time_point now); // drops finished effects and missiles
 
 private:
-	void setTile(const Position& p, NetTile&& t);
-	void placeCreature(const CreatureInfo& info, const Position& p);
+	void setTile(const Position& position, NetTile&& tile);
+	void placeCreature(const NetCreature& creature, const Position& position);
+	// Adds or refreshes the creature in the known list; throws ProtocolError for an id we were never sent.
+	const CreatureInfo& learnCreature(const NetCreature& creature);
 	void purgeOutOfView();
 	void clearWorld(); // drops tiles and all creatures except the player
-	void readArea(NetworkMessage& r, int x0, int y0, int w, int h);
+	void readArea(NetworkMessage& incomingMessage, int originX, int originY, int areaWidth, int areaHeight);
 
-	void onFullMap(NetworkMessage& r);
-	void onMapSlice(NetworkMessage& r);
-	void onTileUpdate(NetworkMessage& r);
-	void onCreatureAdd(NetworkMessage& r);
-	void onCreatureRemove(NetworkMessage& r);
-	void onCreatureMove(NetworkMessage& r);
-	void onCreatureTurn(NetworkMessage& r);
-	void onCreatureSay(NetworkMessage& r);
-	void onCancelWalk(NetworkMessage& r);
-	void onCreatureHealth(NetworkMessage& r);
-	void onMagicEffect(NetworkMessage& r);
-	void onTextMessage(NetworkMessage& r);
-	void onAnimatedText(NetworkMessage& r);
-	void onPlayerStats(NetworkMessage& r);
-	void onDistanceEffect(NetworkMessage& r);
-	void onInventoryContent(NetworkMessage& r);
-	void onInventorySlot(NetworkMessage& r);
-	void onEquipmentContent(NetworkMessage& r);
-	void onEquipmentSlot(NetworkMessage& r);
-	std::optional<Item> readInventoryItem(NetworkMessage& r) const;
+	void onFullMap(NetworkMessage& incomingMessage);
+	void onMapSlice(NetworkMessage& incomingMessage);
+	void onTileUpdate(NetworkMessage& incomingMessage);
+	void onCreatureAdd(NetworkMessage& incomingMessage);
+	void onCreatureRemove(NetworkMessage& incomingMessage);
+	void onCreatureMove(NetworkMessage& incomingMessage);
+	void onCreatureTurn(NetworkMessage& incomingMessage);
+	void onCreatureSay(NetworkMessage& incomingMessage);
+	void onCancelWalk(NetworkMessage& incomingMessage);
+	void onCreatureHealth(NetworkMessage& incomingMessage);
+	void onMagicEffect(NetworkMessage& incomingMessage);
+	void onTextMessage(NetworkMessage& incomingMessage);
+	void onAnimatedText(NetworkMessage& incomingMessage);
+	void onPlayerStats(NetworkMessage& incomingMessage);
+	void onDistanceEffect(NetworkMessage& incomingMessage);
+	void onInventoryContent(NetworkMessage& incomingMessage);
+	void onInventorySlot(NetworkMessage& incomingMessage);
+	void onEquipmentContent(NetworkMessage& incomingMessage);
+	void onEquipmentSlot(NetworkMessage& incomingMessage);
+	std::optional<Item> readInventoryItem(NetworkMessage& incomingMessage) const;
 
 	const ItemTypes& m_types;
 	const Assets& m_assets;
 	std::unordered_map<Position, NetTile, PositionHash> m_tiles;
 	std::unordered_map<uint32_t, ClientCreature> m_creatures;
+	std::unordered_map<uint32_t, CreatureInfo> m_known;
 };
 
 } // namespace g2d

@@ -30,13 +30,13 @@ public:
 	void begin(const std::string& label);
 	void end();
 
-	bool placeItem(const Position& p, const Item& item); // ground replaces; avoids stacking duplicates
-	bool removeTopItem(const Position& p);
-	bool removeItemAt(const Position& p, size_t index);
-	bool shiftItem(const Position& p, size_t index, int delta);
-	bool replaceItem(const Position& p, size_t index, const Item& item); // edit properties
-	bool setFlags(const Position& p, uint8_t flags);
-	bool clearTile(const Position& p);
+	bool placeItem(const Position& position, const Item& item); // ground replaces; avoids stacking duplicates
+	bool removeTopItem(const Position& position);
+	bool removeItemAt(const Position& position, size_t index);
+	bool shiftItem(const Position& position, size_t index, int delta);
+	bool replaceItem(const Position& position, size_t index, const Item& item); // edit properties
+	bool setFlags(const Position& position, uint8_t flags);
+	bool clearTile(const Position& position);
 	// Permanent chunks are saved with the map; the server never unloads them.
 	void setChunkPermanent(ChunkKey chunk, bool permanent);
 
@@ -47,9 +47,9 @@ public:
 	std::string undoLabel() const { return m_undo.empty() ? "" : m_undo.back().label; }
 
 	// Clipboard (rectangle on one floor)
-	void copy(int x0, int y0, int x1, int y1, int z);
-	void cut(int x0, int y0, int x1, int y1, int z);
-	void erase(int x0, int y0, int x1, int y1, int z);
+	void copy(int minX, int minY, int maxX, int maxY, int z);
+	void cut(int minX, int minY, int maxX, int maxY, int z);
+	void erase(int minX, int minY, int maxX, int maxY, int z);
 	void paste(const Position& at);
 	bool hasClipboard() const { return !m_clipboard.empty(); }
 
@@ -66,7 +66,7 @@ private:
 	};
 	struct Change
 	{
-		Position pos;
+		Position position;
 		TileState before, after;
 	};
 	struct Op
@@ -76,14 +76,14 @@ private:
 	};
 	struct ClipTile
 	{
-		int dx, dy;
+		int deltaX, deltaY;
 		std::vector<Item> items;
 		uint8_t flags;
 	};
 
-	TileState capture(const Position& p) const;
-	void apply(const Position& p, const TileState& s);
-	Tile* touch(const Position& p, bool create); // records the before-state and returns the tile
+	TileState capture(const Position& position) const;
+	void apply(const Position& position, const TileState& state);
+	Tile* touch(const Position& position, bool create); // records the before-state and returns the tile
 	void autoBegin();
 	void autoEnd();
 
@@ -92,7 +92,7 @@ private:
 	std::optional<Op> m_current;
 	std::unordered_map<Position, size_t, PositionHash> m_touched;
 	int m_depth = 0;
-	bool m_autoOp = false;
+	bool m_automaticOperation = false;
 	std::vector<ClipTile> m_clipboard;
 	static constexpr size_t MAX_UNDO = 300;
 };

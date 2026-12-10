@@ -11,7 +11,7 @@
 
 namespace g2d {
 
-constexpr uint16_t PROTOCOL_VERSION = 4;
+constexpr uint16_t PROTOCOL_VERSION = 5;
 
 enum class ClientOp : uint32_t
 {
@@ -39,8 +39,8 @@ enum class ServerOp : uint32_t
 	MapSlice = 0x91,       // new row/column after a step
 	TileUpdate = 0x92,     // full content of one tile
 	FloorChange = 0x93,    // full visible area after changing floor
-	CreatureAdd = 0xA0,
-	CreatureRemove = 0xA1,
+	CreatureAdd = 0xA0,    // position, creature (see writeCreature)
+	CreatureRemove = 0xA1, // u32 id: the creature left the view (the client still knows it)
 	CreatureMove = 0xA2,
 	CreatureTurn = 0xA3,
 	CreatureSay = 0xA4,
@@ -96,8 +96,8 @@ struct ItemLocation
 	static ItemLocation inventory(uint8_t slot) { return {ItemLocationType::Inventory, {}, 0, slot}; }
 	static ItemLocation equipment(EquipSlot slot) { return {ItemLocationType::Equipment, {}, 0, uint8_t(slot)}; }
 };
-void writeItemLocation(NetworkMessage& w, const ItemLocation& location);
-ItemLocation readItemLocation(NetworkMessage& r);
+void writeItemLocation(NetworkMessage& message, const ItemLocation& location);
+ItemLocation readItemLocation(NetworkMessage& message);
 
 enum class TextColor : uint8_t
 {
@@ -122,8 +122,8 @@ struct CreatureInfo
 	std::string name;
 	CreatureType type = CreatureType::Player;
 	uint16_t outfit = 0;
-	Direction dir = Direction::South;
-	uint16_t stepMs = 300;
+	Direction direction = Direction::South;
+	uint16_t stepMilliseconds = 300;
 	uint8_t health = 100; // percent
 };
 
@@ -137,24 +137,48 @@ struct NetItem
 	uint8_t flags = 0; // NET_ITEM_* bits
 };
 
+// Known creatures: the server remembers, per player, which creatures that client has been sent in full (id,
+// name, type). Those are sent again as their id plus the state that changes; any other creature is sent in full
+// and becomes known. The list is bounded: to add one to a full list the server names a known creature that is
+// out of sight, which the client forgets. Leaving the view (CreatureRemove) or dying does not forget a creature.
+constexpr size_t MAX_KNOWN_CREATURES = 250;
+constexpr uint8_t CREATURE_KNOWN = 0;   // u32 id
+constexpr uint8_t CREATURE_UNKNOWN = 1; // u32 id to forget (0 = none), u32 id, string name, u8 type
+
+// A creature as read from the network; for a known one the name and type come from the receiver's list.
+struct NetCreature
+{
+	bool known = false;
+	uint32_t forget = 0; // unknown only: known creature the receiver drops to make room
+	CreatureInfo info;
+};
+
 struct NetTile
 {
 	std::vector<NetItem> items;
-	std::vector<CreatureInfo> creatures;
+	std::vector<NetCreature> creatures;
 	uint8_t tileFlags = 0;
 };
 
-void writeCreature(NetworkMessage& w, const CreatureInfo& c);
-CreatureInfo readCreature(NetworkMessage& r);
-void writeTileContent(NetworkMessage& w, const Tile& tile,
-                      const std::function<const CreatureInfo*(uint32_t)>& creatureLookup);
-NetTile readTileContent(NetworkMessage& r);
+// Finds the creatures of a tile (null = left out) and writes each one for the receiver. Without `write` every
+// creature is written as unknown.
+struct CreatureEncoder
+{
+	std::function<const CreatureInfo*(uint32_t)> lookup;
+	std::function<void(NetworkMessage&, const CreatureInfo&)> write;
+};
+
+// u8 CREATURE_KNOWN / CREATURE_UNKNOWN, the ids (and name, type), then u16 outfit, u8 dir, u16 stepMs, u8 health.
+void writeCreature(NetworkMessage& message, const CreatureInfo& creature, bool known, uint32_t forget = 0);
+NetCreature readCreature(NetworkMessage& message);
+void writeTileContent(NetworkMessage& message, const Tile& tile, const CreatureEncoder& creatures);
+NetTile readTileContent(NetworkMessage& message);
 
 // Encodes a viewer-relative area (see forEachAreaPosition). Empty runs are compressed.
-void encodeArea(NetworkMessage& w, const Map& map, int x0, int y0, int z, int areaW, int h,
-                const std::function<const CreatureInfo*(uint32_t)>& creatureLookup);
-// Decodes the matching area; calls onTile(pos, tile) for every in-range position (empty tiles included).
-void decodeArea(NetworkMessage& r, int x0, int y0, int z, int areaW, int h,
+void encodeArea(NetworkMessage& message, const Map& map, int originX, int originY, int floor, int areaWidth,
+                int areaHeight, const CreatureEncoder& creatures);
+// Decodes the matching area; calls onTile(position, tile) for every in-range position (empty tiles included).
+void decodeArea(NetworkMessage& message, int originX, int originY, int floor, int areaWidth, int areaHeight,
                 const std::function<void(const Position&, NetTile&&)>& onTile);
 
 constexpr uint8_t AREA_SKIP = 0xFE;
@@ -162,17 +186,17 @@ constexpr size_t MAX_ITEMS_PER_TILE = 64;
 constexpr size_t MAX_CREATURES_PER_TILE = 16;
 
 // Message builders: every message body starts with a uint32 opcode (action id).
-inline NetworkMessage message(ServerOp op)
+inline NetworkMessage message(ServerOp operation)
 {
-	NetworkMessage w;
-	w.addOpcode(static_cast<NetworkMessage::Opcode>(op));
-	return w;
+	NetworkMessage outgoingMessage;
+	outgoingMessage.addOpcode(static_cast<NetworkMessage::Opcode>(operation));
+	return outgoingMessage;
 }
-inline NetworkMessage message(ClientOp op)
+inline NetworkMessage message(ClientOp operation)
 {
-	NetworkMessage w;
-	w.addOpcode(static_cast<NetworkMessage::Opcode>(op));
-	return w;
+	NetworkMessage outgoingMessage;
+	outgoingMessage.addOpcode(static_cast<NetworkMessage::Opcode>(operation));
+	return outgoingMessage;
 }
 
 } // namespace g2d

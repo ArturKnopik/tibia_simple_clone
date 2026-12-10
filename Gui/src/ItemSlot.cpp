@@ -43,31 +43,32 @@ DragAmount dragAmountFromKeyboard()
 
 ItemSlot::ItemSlot(size_t index) : m_index(index) { setSize({DEFAULT_SIZE, DEFAULT_SIZE}); }
 
-void ItemSlot::drawItem(const DrawContext& ctx, const IconDrawer& drawer, const SlotItem& item, sf::FloatRect bounds)
+void ItemSlot::drawItem(const DrawContext& context, const IconDrawer& drawer, const SlotItem& item,
+                        sf::FloatRect bounds)
 {
 	const sf::FloatRect icon({bounds.position.x + ICON_PADDING, bounds.position.y + ICON_PADDING},
 	                         {bounds.size.x - 2 * ICON_PADDING, bounds.size.y - 2 * ICON_PADDING});
 	if (drawer) {
-		drawer(ctx.target, item.itemId, icon);
+		drawer(context.target, item.itemId, icon);
 	}
 	if (item.count > 1) {
 		const sf::FloatRect countArea(
 		    {bounds.position.x, bounds.position.y + bounds.size.y - COUNT_HEIGHT - COUNT_MARGIN},
 		    {bounds.size.x - COUNT_MARGIN, COUNT_HEIGHT});
-		drawStringIn(ctx.target, ctx.theme, std::to_string(item.count), countArea, COUNT_TEXT_SIZE, ctx.theme.text,
-		             Align::Right);
+		drawStringIn(context.target, context.theme, std::to_string(item.count), countArea, COUNT_TEXT_SIZE,
+		             context.theme.text, Align::Right);
 	}
 }
 
-void ItemSlot::onDraw(const DrawContext& ctx) const
+void ItemSlot::onDraw(const DrawContext& context) const
 {
-	const Theme& theme = ctx.theme;
+	const Theme& theme = context.theme;
 	const sf::FloatRect bounds = globalBounds();
 	const bool highlighted = isHovered() || (gui() && gui()->isDragging() && contains(gui()->mousePosition()));
-	drawBevel(ctx.target, bounds, theme.input, highlighted ? theme.accent : theme.dark,
+	drawBevel(context.target, bounds, theme.input, highlighted ? theme.accent : theme.dark,
 	          highlighted ? theme.accent : theme.light);
 	if (m_item && !m_dragging) {
-		drawItem(ctx, m_iconDrawer, *m_item, bounds);
+		drawItem(context, m_iconDrawer, *m_item, bounds);
 	}
 }
 
@@ -102,8 +103,8 @@ void ItemSlot::startDrag()
 	const SlotItem dragged = *m_item;
 	const IconDrawer drawer = m_iconDrawer;
 	const sf::Vector2f size = this->size();
-	gui()->setDragPreview([dragged, drawer, size](const DrawContext& ctx, sf::Vector2f mouse) {
-		drawItem(ctx, drawer, dragged, sf::FloatRect(mouse - size / 2.f, size));
+	gui()->setDragPreview([dragged, drawer, size](const DrawContext& context, sf::Vector2f mouse) {
+		drawItem(context, drawer, dragged, sf::FloatRect(mouse - size / 2.f, size));
 	});
 }
 

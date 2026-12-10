@@ -5,21 +5,21 @@ port = 7171
 
 -- files
 accountsFile = "Data/accounts.txt"
-playersDir = "Data/players"         -- one Lua file per character
+playersDirectory = "Data/players"         -- one Lua file per character
 itemsFile = "Data/items.json"        -- item appearance (asset); item attributes are set in Lua/items
 assetsFile = "Data/assets.json"      -- outfits, magic effects, missiles (asset)
 map = "Maps/world.json"              -- the one world map
-luaDir = "Lua"
+luaDirectory = "Lua"
 
 -- game
 spawnMonsters = true
-playerStepMs = 300
+playerStepMilliseconds = 300
 monsterLeashDistance = 50            -- monsters chasing further than this from their spawn are teleported back
-chunkUnloadDelaySec = 60
+chunkUnloadDelaySeconds = 60
 
 -- connections
 allowInsecureRemote = false
-idleTimeoutSec = 120
+idleTimeoutSeconds = 120
 maxPlayers = 500
 maxLoginAttempts = 3
 

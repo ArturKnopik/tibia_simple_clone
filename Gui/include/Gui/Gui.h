@@ -33,7 +33,7 @@ public:
 
 	// Returns true when the event was used by the GUI and should not reach the game.
 	bool handleEvent(const sf::Event& event);
-	void update(float dt);
+	void update(float deltaSeconds);
 	void draw(sf::RenderTarget& target);
 	float time() const { return m_time; }
 
@@ -49,7 +49,7 @@ public:
 	sf::Vector2f mousePosition() const { return m_mouse; } // last known mouse position in GUI units
 
 	// Drag & drop: a preview drawn above every widget at the mouse position until cleared.
-	using DragPreview = std::function<void(const DrawContext& ctx, sf::Vector2f mouse)>;
+	using DragPreview = std::function<void(const DrawContext& context, sf::Vector2f mouse)>;
 	void setDragPreview(DragPreview preview) { m_dragPreview = std::move(preview); }
 	void clearDragPreview() { m_dragPreview = nullptr; }
 	bool isDragging() const { return static_cast<bool>(m_dragPreview); }
@@ -58,12 +58,12 @@ public:
 	void forget(const Widget* widget);
 
 private:
-	bool onMousePressed(const sf::Event::MouseButtonPressed& m);
-	bool onMouseReleased(const sf::Event::MouseButtonReleased& m);
-	bool onMouseMoved(const sf::Event::MouseMoved& m);
-	bool onMouseWheel(const sf::Event::MouseWheelScrolled& m);
-	bool onKeyPressed(const sf::Event::KeyPressed& k);
-	bool onTextEntered(const sf::Event::TextEntered& t);
+	bool onMousePressed(const sf::Event::MouseButtonPressed& mousePress);
+	bool onMouseReleased(const sf::Event::MouseButtonReleased& mouseRelease);
+	bool onMouseMoved(const sf::Event::MouseMoved& mouseMove);
+	bool onMouseWheel(const sf::Event::MouseWheelScrolled& wheel);
+	bool onKeyPressed(const sf::Event::KeyPressed& keyPress);
+	bool onTextEntered(const sf::Event::TextEntered& textEvent);
 	void dropInactiveWidgets();
 	sf::Vector2f toGui(sf::Vector2i pixel) const { return sf::Vector2f(pixel) / m_scale; }
 

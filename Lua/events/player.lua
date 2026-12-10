@@ -6,7 +6,7 @@ local login = CreatureEvent("PlayerLogin")
 function login.onLogin(player)
     local logins = (player:getStorage("logins") or 0) + 1
     player:setStorage("logins", logins)
-    print(player:getName() .. " logged in (login #" .. logins .. ") at " .. util.posToString(player:getPosition()))
+    print(player:getName() .. " logged in (login #" .. logins .. ") at " .. util.positionToString(player:getPosition()))
     if logins == 1 then
         player:sendMessage("Tip: arrows/WASD to walk, right-click a monster or press Space to attack, right-click to use, " ..
             "drag items with the left button (also onto your equipment), I inventory, Enter to chat.", MESSAGE_EVENT)

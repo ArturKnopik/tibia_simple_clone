@@ -14,30 +14,30 @@ using json = nlohmann::json;
 
 namespace {
 
-AnimationType parseAnimation(const json& j, const char* list)
+AnimationType parseAnimation(const json& animationJson, const char* list)
 {
-	AnimationType a;
-	a.id = j.at("id").get<uint16_t>();
-	a.name = j.at("name").get<std::string>();
-	a.sheet = j.at("sheet").get<std::string>();
-	a.index = std::max(0, j.value("index", 0));
-	a.frames = std::max(1, j.value("frames", 1));
-	a.frameMs = std::max(16, j.value("frameMs", 100));
-	if (a.id > 0xFF) {
-		throw std::runtime_error(std::string(list) + " '" + a.name + "': id above 255");
+	AnimationType animation;
+	animation.id = animationJson.at("id").get<uint16_t>();
+	animation.name = animationJson.at("name").get<std::string>();
+	animation.sheet = animationJson.at("sheet").get<std::string>();
+	animation.index = std::max(0, animationJson.value("index", 0));
+	animation.frames = std::max(1, animationJson.value("frames", 1));
+	animation.frameMilliseconds = std::max(16, animationJson.value("frameMs", 100));
+	if (animation.id > 0xFF) {
+		throw std::runtime_error(std::string(list) + " '" + animation.name + "': id above 255");
 	}
-	return a;
+	return animation;
 }
 
-OutfitType parseOutfit(const json& j)
+OutfitType parseOutfit(const json& outfitJson)
 {
-	OutfitType o;
-	o.id = j.at("id").get<uint16_t>();
-	o.name = j.at("name").get<std::string>();
-	o.sheet = j.at("sheet").get<std::string>();
-	o.index = std::max(0, j.value("index", 0));
-	o.frames = std::max(1, j.value("frames", 1));
-	return o;
+	OutfitType outfit;
+	outfit.id = outfitJson.at("id").get<uint16_t>();
+	outfit.name = outfitJson.at("name").get<std::string>();
+	outfit.sheet = outfitJson.at("sheet").get<std::string>();
+	outfit.index = std::max(0, outfitJson.value("index", 0));
+	outfit.frames = std::max(1, outfitJson.value("frames", 1));
+	return outfit;
 }
 
 // Ids and names must be unique inside a list; every sheet must be declared.
@@ -68,31 +68,31 @@ bool Assets::load(const std::filesystem::path& file, std::string& error)
 	std::stringstream text;
 	text << in.rdbuf();
 	const std::string content = text.str();
-	const json j = json::parse(content, nullptr, false);
-	if (j.is_discarded() || !j.is_object()) {
+	const json manifest = json::parse(content, nullptr, false);
+	if (manifest.is_discarded() || !manifest.is_object()) {
 		error = file.string() + ": invalid JSON";
 		return false;
 	}
 	try {
-		sheets = j.value("sheets", std::map<std::string, std::string>{});
-		missileMsPerTile = std::clamp(j.value("missileMsPerTile", 60), 1, 1000);
+		sheets = manifest.value("sheets", std::map<std::string, std::string>{});
+		missileMillisecondsPerTile = std::clamp(manifest.value("missileMsPerTile", 60), 1, 1000);
 		m_outfits.clear();
 		m_effects.clear();
 		m_missiles.clear();
-		for (const json& o : j.value("outfits", json::array())) {
-			m_outfits.push_back(parseOutfit(o));
+		for (const json& outfitJson : manifest.value("outfits", json::array())) {
+			m_outfits.push_back(parseOutfit(outfitJson));
 		}
-		for (const json& e : j.value("effects", json::array())) {
-			m_effects.push_back(parseAnimation(e, "effect"));
+		for (const json& effectJson : manifest.value("effects", json::array())) {
+			m_effects.push_back(parseAnimation(effectJson, "effect"));
 		}
-		for (const json& m : j.value("missiles", json::array())) {
-			m_missiles.push_back(parseAnimation(m, "missile"));
+		for (const json& missileJson : manifest.value("missiles", json::array())) {
+			m_missiles.push_back(parseAnimation(missileJson, "missile"));
 		}
 		validate(m_outfits, sheets, "outfit");
 		validate(m_effects, sheets, "effect");
 		validate(m_missiles, sheets, "missile");
-	} catch (const std::exception& e) {
-		error = file.string() + ": " + e.what();
+	} catch (const std::exception& exception) {
+		error = file.string() + ": " + exception.what();
 		return false;
 	}
 	m_hash = fnv1a(content.data(), content.size());

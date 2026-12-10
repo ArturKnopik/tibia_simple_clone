@@ -11,53 +11,53 @@ namespace {
 using json = nlohmann::json;
 
 template <class T>
-void readValue(const json& j, const char* key, T& field)
+void readValue(const json& settingsJson, const char* key, T& field)
 {
-	const auto it = j.find(key);
-	if (it == j.end()) {
+	const auto found = settingsJson.find(key);
+	if (found == settingsJson.end()) {
 		return;
 	}
 	if constexpr (std::is_same_v<T, bool>) {
-		if (it->is_boolean()) {
-			field = it->get<bool>();
+		if (found->is_boolean()) {
+			field = found->get<bool>();
 		}
 	} else {
-		if (it->is_number()) {
-			field = it->get<T>();
+		if (found->is_number()) {
+			field = found->get<T>();
 		}
 	}
 }
 
-json toJson(const ClientSettings& s)
+json toJson(const ClientSettings& settings)
 {
-	return json{{"hudScale", s.hudScale},
-	            {"fontSize", s.fontSize},
-	            {"windowOpacity", s.windowOpacity},
-	            {"showFps", s.showFps},
-	            {"showNames", s.showNames},
-	            {"showHealthBars", s.showHealthBars},
-	            {"vsync", s.vsync},
-	            {"fpsLimit", s.fpsLimit},
-	            {"debug", s.debug},
-	            {"fullscreen", s.fullscreen},
-	            {"resizableWindow", s.resizableWindow},
-	            {"chatPinned", s.chatPinned}};
+	return json{{"hudScale", settings.hudScale},
+	            {"fontSize", settings.fontSize},
+	            {"windowOpacity", settings.windowOpacity},
+	            {"showFps", settings.showFps},
+	            {"showNames", settings.showNames},
+	            {"showHealthBars", settings.showHealthBars},
+	            {"vsync", settings.vsync},
+	            {"fpsLimit", settings.fpsLimit},
+	            {"debug", settings.debug},
+	            {"fullscreen", settings.fullscreen},
+	            {"resizableWindow", settings.resizableWindow},
+	            {"chatPinned", settings.chatPinned}};
 }
 
-void fromJson(const json& j, ClientSettings& s)
+void fromJson(const json& settingsJson, ClientSettings& settings)
 {
-	readValue(j, "hudScale", s.hudScale);
-	readValue(j, "fontSize", s.fontSize);
-	readValue(j, "windowOpacity", s.windowOpacity);
-	readValue(j, "showFps", s.showFps);
-	readValue(j, "showNames", s.showNames);
-	readValue(j, "showHealthBars", s.showHealthBars);
-	readValue(j, "vsync", s.vsync);
-	readValue(j, "fpsLimit", s.fpsLimit);
-	readValue(j, "debug", s.debug);
-	readValue(j, "fullscreen", s.fullscreen);
-	readValue(j, "resizableWindow", s.resizableWindow);
-	readValue(j, "chatPinned", s.chatPinned);
+	readValue(settingsJson, "hudScale", settings.hudScale);
+	readValue(settingsJson, "fontSize", settings.fontSize);
+	readValue(settingsJson, "windowOpacity", settings.windowOpacity);
+	readValue(settingsJson, "showFps", settings.showFps);
+	readValue(settingsJson, "showNames", settings.showNames);
+	readValue(settingsJson, "showHealthBars", settings.showHealthBars);
+	readValue(settingsJson, "vsync", settings.vsync);
+	readValue(settingsJson, "fpsLimit", settings.fpsLimit);
+	readValue(settingsJson, "debug", settings.debug);
+	readValue(settingsJson, "fullscreen", settings.fullscreen);
+	readValue(settingsJson, "resizableWindow", settings.resizableWindow);
+	readValue(settingsJson, "chatPinned", settings.chatPinned);
 }
 
 } // namespace
@@ -73,17 +73,17 @@ void ClientSettings::clamp()
 bool loadSettings(const std::filesystem::path& file, ClientSettings& out, std::string& error)
 {
 	out = ClientSettings{};
-	std::error_code ec;
-	if (!std::filesystem::exists(file, ec)) {
+	std::error_code errorCode;
+	if (!std::filesystem::exists(file, errorCode)) {
 		return true;
 	}
 	std::ifstream in(file);
-	const json j = json::parse(in, nullptr, false);
-	if (j.is_discarded() || !j.is_object()) {
+	const json settingsJson = json::parse(in, nullptr, false);
+	if (settingsJson.is_discarded() || !settingsJson.is_object()) {
 		error = "invalid JSON in " + file.string();
 		return false;
 	}
-	fromJson(j, out);
+	fromJson(settingsJson, out);
 	out.clamp();
 	return true;
 }

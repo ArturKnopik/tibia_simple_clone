@@ -35,7 +35,7 @@ class WidgetFactory
 {
 public:
 	using json = nlohmann::json;
-	using Creator = std::function<std::unique_ptr<Widget>(const json& spec)>;
+	using Creator = std::function<std::unique_ptr<Widget>(const json& specification)>;
 
 	WidgetFactory(); // registers the built-in widget types
 
@@ -49,14 +49,14 @@ public:
 
 	// Builds `spec` with its children and adds it to `parent`. A JSON array builds every element.
 	// Throws LayoutError on an unknown type or a malformed spec; nothing is added to `parent` then.
-	Widget& build(Widget& parent, const json& spec) const;
+	Widget& build(Widget& parent, const json& specification) const;
 	Widget& buildFromFile(Widget& parent, const std::filesystem::path& file) const;
 
 	// Sets the common properties (used by build; also handy for widgets created in code).
-	static void applyCommon(Widget& widget, const json& spec);
+	static void applyCommon(Widget& widget, const json& specification);
 
 private:
-	std::unique_ptr<Widget> create(const json& spec) const;
+	std::unique_ptr<Widget> create(const json& specification) const;
 	void registerBuiltins();
 	void registerTextWidgets();
 	void registerInputWidgets();

@@ -31,31 +31,31 @@ void usage()
 }
 
 // Returns an exit code when the program should stop right away (help, errors).
-std::optional<int> parseArgs(int argc, char** argv, CommandLine& cmd)
+std::optional<int> parseArgs(int argc, char** argv, CommandLine& commandLine)
 {
 	for (int i = 1; i < argc; ++i) {
-		const std::string a = argv[i];
-		if (a == "--config" && i + 1 < argc) {
-			cmd.configFile = argv[++i];
-		} else if (a == "--port" && i + 1 < argc) {
-			cmd.portOverride = std::atoi(argv[++i]);
+		const std::string argument = argv[i];
+		if (argument == "--config" && i + 1 < argc) {
+			commandLine.configFile = argv[++i];
+		} else if (argument == "--port" && i + 1 < argc) {
+			commandLine.portOverride = std::atoi(argv[++i]);
 		} else {
 			usage();
-			return a == "--help" ? 0 : 1;
+			return argument == "--help" ? 0 : 1;
 		}
 	}
 	return std::nullopt;
 }
 
-bool loadConfig(const CommandLine& cmd, ServerConfig& config)
+bool loadConfig(const CommandLine& commandLine, ServerConfig& config)
 {
 	std::string error;
-	if (!config.load(cmd.configFile, error)) {
+	if (!config.load(commandLine.configFile, error)) {
 		log::error("{}", error);
 		return false;
 	}
-	if (cmd.portOverride >= 0) {
-		config.port = uint16_t(cmd.portOverride);
+	if (commandLine.portOverride >= 0) {
+		config.port = uint16_t(commandLine.portOverride);
 	}
 	log::info("Data root: {}", config.root.string());
 	return true;
@@ -63,12 +63,12 @@ bool loadConfig(const CommandLine& cmd, ServerConfig& config)
 
 bool loadAccounts(const ServerConfig& config, AccountStore& accounts)
 {
-	const auto res = accounts.load(config.resolve(config.accountsFile));
-	for (const auto& w : res.warnings) {
-		log::warn("accounts.txt {}", w);
+	const auto result = accounts.load(config.resolve(config.accountsFile));
+	for (const auto& warning : result.warnings) {
+		log::warn("accounts.txt {}", warning);
 	}
-	if (!res.ok) {
-		log::error("{}", res.error);
+	if (!result.ok) {
+		log::error("{}", result.error);
 		return false;
 	}
 	log::info("Loaded {} accounts", accounts.size());
@@ -77,8 +77,8 @@ bool loadAccounts(const ServerConfig& config, AccountStore& accounts)
 
 void listPlayers(Game& game)
 {
-	for (Player* p : game.players()) {
-		log::info("  {} at {}", p->name(), p->pos.str());
+	for (Player* player : game.players()) {
+		log::info("  {} at {}", player->name(), player->position.str());
 	}
 	log::info("{} player(s) online", game.players().size());
 }
@@ -95,9 +95,9 @@ void executeCommand(const std::string& line, Game& game, const std::function<voi
 	} else if (line.rfind("broadcast ", 0) == 0) {
 		game.broadcast(line.substr(10));
 	} else if (line.rfind("lua ", 0) == 0) {
-		std::string err;
-		if (!game.scripts().runString(line.substr(4), err)) {
-			log::error("lua: {}", err);
+		std::string error;
+		if (!game.scripts().runString(line.substr(4), error)) {
+			log::error("lua: {}", error);
 		}
 	} else if (isQuitCommand(line)) {
 		stopAll();
@@ -131,15 +131,15 @@ int main(int argc, char** argv)
 	ServerConfig config;
 	config.root = findDataRoot(argv[0]);
 	// Source tree keeps the config in Server/config/, a deployed server next to the executable in config/.
-	CommandLine cmd{config.root / "Server" / "config" / "config.lua"};
-	if (!std::filesystem::exists(cmd.configFile)) {
-		cmd.configFile = config.root / "config" / "config.lua";
+	CommandLine commandLine{config.root / "Server" / "config" / "config.lua"};
+	if (!std::filesystem::exists(commandLine.configFile)) {
+		commandLine.configFile = config.root / "config" / "config.lua";
 	}
-	if (const auto exitCode = parseArgs(argc, argv, cmd)) {
+	if (const auto exitCode = parseArgs(argc, argv, commandLine)) {
 		return *exitCode;
 	}
 	AccountStore accounts;
-	if (!loadConfig(cmd, config) || !loadAccounts(config, accounts)) {
+	if (!loadConfig(commandLine, config) || !loadAccounts(config, accounts)) {
 		return 1;
 	}
 
@@ -164,11 +164,11 @@ int main(int argc, char** argv)
 		server.stop();
 		signals.cancel();
 		// let pending writes flush, then stop
-		auto t = std::make_shared<asio::steady_timer>(io, std::chrono::milliseconds(300));
-		t->async_wait([t, &io](auto) { io.stop(); });
+		auto timer = std::make_shared<asio::steady_timer>(io, std::chrono::milliseconds(300));
+		timer->async_wait([timer, &io](auto) { io.stop(); });
 	};
-	signals.async_wait([&](boost::system::error_code ec, int) {
-		if (!ec) {
+	signals.async_wait([&](boost::system::error_code errorCode, int) {
+		if (!errorCode) {
 			stopAll();
 		}
 	});

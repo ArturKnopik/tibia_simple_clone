@@ -68,48 +68,48 @@ struct ScriptEngine::Impl
 
 namespace {
 
-sol::table posToLua(sol::state_view lua, const Position& p)
+sol::table positionToLua(sol::state_view lua, const Position& position)
 {
-	return lua.create_table_with("x", p.x, "y", p.y, "z", p.z);
+	return lua.create_table_with("x", position.x, "y", position.y, "z", position.z);
 }
 
-Position posFromLua(const sol::table& t)
+Position positionFromLua(const sol::table& table)
 {
-	const int x = t.get_or("x", -1), y = t.get_or("y", -1), z = t.get_or("z", -1);
+	const int x = table.get_or("x", -1), y = table.get_or("y", -1), z = table.get_or("z", -1);
 	if (x < 0 || y < 0 || z < 0 || x > 0xFFFF || y > 0xFFFF || z > MAX_Z) {
 		throw std::runtime_error("invalid position table");
 	}
 	return {uint16_t(x), uint16_t(y), uint8_t(z)};
 }
 
-sol::object optionalPosToLua(sol::state_view lua, const std::optional<Position>& pos)
+sol::object optionalPositionToLua(sol::state_view lua, const std::optional<Position>& position)
 {
-	return pos ? sol::object(posToLua(lua, *pos)) : sol::object(sol::lua_nil);
+	return position ? sol::object(positionToLua(lua, *position)) : sol::object(sol::lua_nil);
 }
 
 // {id, count, actionId, name} plus where the item is (position / slot / equipSlot when known).
-sol::table itemToLua(sol::state_view lua, const Game& g, const Item& item,
-                     const std::optional<Position>& pos = std::nullopt, const ItemLocation* location = nullptr)
+sol::table itemToLua(sol::state_view lua, const Game& game, const Item& item,
+                     const std::optional<Position>& position = std::nullopt, const ItemLocation* location = nullptr)
 {
-	const ItemType* type = g.items().get(item.typeId);
-	sol::table t = lua.create_table_with("id", item.typeId, "count", item.count, "actionId", item.actionId, "name",
-	                                     type ? type->name : std::string());
-	if (pos) {
-		t["position"] = posToLua(lua, *pos);
+	const ItemType* type = game.items().get(item.typeId);
+	sol::table table = lua.create_table_with("id", item.typeId, "count", item.count, "actionId", item.actionId, "name",
+	                                         type ? type->name : std::string());
+	if (position) {
+		table["position"] = positionToLua(lua, *position);
 	}
 	if (location && location->type == ItemLocationType::Inventory) {
-		t["slot"] = location->slot;
+		table["slot"] = location->slot;
 	} else if (location && location->type == ItemLocationType::Equipment) {
-		t["equipSlot"] = equipSlotName(static_cast<EquipSlot>(location->slot));
+		table["equipSlot"] = equipSlotName(static_cast<EquipSlot>(location->slot));
 	}
-	return t;
+	return table;
 }
 
 sol::table locationToLua(sol::state_view lua, const ItemLocation& location)
 {
 	switch (location.type) {
 		case ItemLocationType::World:
-			return lua.create_table_with("type", "world", "position", posToLua(lua, location.position));
+			return lua.create_table_with("type", "world", "position", positionToLua(lua, location.position));
 		case ItemLocationType::Inventory:
 			return lua.create_table_with("type", "inventory", "slot", location.slot);
 		case ItemLocationType::Equipment:
@@ -119,35 +119,35 @@ sol::table locationToLua(sol::state_view lua, const ItemLocation& location)
 	return lua.create_table();
 }
 
-sol::object creatureOrNil(sol::state_view lua, const Creature* c)
+sol::object creatureOrNil(sol::state_view lua, const Creature* creature)
 {
-	return c ? sol::make_object(lua, LuaCreature{c->id()}) : sol::object(sol::lua_nil);
+	return creature ? sol::make_object(lua, LuaCreature{creature->id()}) : sol::object(sol::lua_nil);
 }
 
 template <class... Args>
-sol::protected_function_result safeCall(const sol::protected_function& fn, size_t& errors, const std::string& what,
-                                        Args&&... args)
+sol::protected_function_result safeCall(const sol::protected_function& function, size_t& errors,
+                                        const std::string& what, Args&&... args)
 {
-	sol::protected_function_result r = fn(std::forward<Args>(args)...);
-	if (!r.valid()) {
-		sol::error err = r;
+	sol::protected_function_result result = function(std::forward<Args>(args)...);
+	if (!result.valid()) {
+		sol::error error = result;
 		++errors;
-		log::error("Lua error in {}: {}", what, err.what());
+		log::error("Lua error in {}: {}", what, error.what());
 	}
-	return r;
+	return result;
 }
 
-bool returnedBool(const sol::protected_function_result& r, bool value)
+bool returnedBool(const sol::protected_function_result& result, bool value)
 {
-	return r.valid() && r.get_type() == sol::type::boolean && r.get<bool>() == value;
+	return result.valid() && result.get_type() == sol::type::boolean && result.get<bool>() == value;
 }
 
-bool isValidDirectionValue(int dir) { return dir >= 0 && dir <= 3; }
+bool isValidDirectionValue(int direction) { return direction >= 0 && direction <= 3; }
 
-std::optional<sol::protected_function> optionalFunction(const sol::table& def, const char* key)
+std::optional<sol::protected_function> optionalFunction(const sol::table& definition, const char* key)
 {
-	if (auto f = def.get<sol::optional<sol::protected_function>>(key)) {
-		return *f;
+	if (auto function = definition.get<sol::optional<sol::protected_function>>(key)) {
+		return *function;
 	}
 	return std::nullopt;
 }
@@ -156,9 +156,10 @@ std::optional<sol::protected_function> optionalFunction(const sol::table& def, c
 std::string constantName(const std::string& name)
 {
 	std::string out;
-	for (char ch : name) {
-		out.push_back(std::isalnum(static_cast<unsigned char>(ch)) ? char(std::toupper(static_cast<unsigned char>(ch)))
-		                                                           : '_');
+	for (char character : name) {
+		out.push_back(std::isalnum(static_cast<unsigned char>(character))
+		                  ? char(std::toupper(static_cast<unsigned char>(character)))
+		                  : '_');
 	}
 	return out;
 }
@@ -179,17 +180,17 @@ std::optional<uint16_t> assetArg(const sol::object& value, Lookup byName, const 
 	return std::nullopt;
 }
 
-std::optional<uint16_t> itemArg(const Game& g, const sol::object& value)
+std::optional<uint16_t> itemArg(const Game& game, const sol::object& value)
 {
 	if (value.is<int>()) {
 		const int id = value.as<int>();
-		if (id <= 0 || id > 0xFFFF || !g.items().get(uint16_t(id))) {
+		if (id <= 0 || id > 0xFFFF || !game.items().get(uint16_t(id))) {
 			throw std::runtime_error("unknown item id " + std::to_string(id));
 		}
 		return uint16_t(id);
 	}
 	if (value.is<std::string>()) {
-		if (const ItemType* type = g.items().findByName(value.as<std::string>())) {
+		if (const ItemType* type = game.items().findByName(value.as<std::string>())) {
 			return type->id;
 		}
 		throw std::runtime_error("unknown item '" + value.as<std::string>() + "'");
@@ -203,249 +204,253 @@ uint16_t countArg(const sol::optional<int>& count)
 }
 
 // print() replacement that writes to the server log.
-void luaPrint(sol::variadic_args va, sol::this_state ts)
+void luaPrint(sol::variadic_args arguments, sol::this_state luaState)
 {
-	sol::state_view lua(ts);
+	sol::state_view lua(luaState);
 	sol::protected_function tostring = lua["tostring"];
 	std::string line;
-	for (auto v : va) {
+	for (auto argument : arguments) {
 		if (!line.empty()) {
 			line += "\t";
 		}
-		sol::object o = v;
-		auto r = tostring(o);
-		line += r.valid() ? r.get<std::string>() : "?";
+		sol::object object = argument;
+		auto text = tostring(object);
+		line += text.valid() ? text.get<std::string>() : "?";
 	}
 	log::info("[lua] {}", line);
 }
 
 // ------------------------------------------------------------------ definitions registered by scripts
 
-MonsterType parseMonsterType(const sol::table& def, const Game& g)
+MonsterType parseMonsterType(const sol::table& definition, const Game& game)
 {
-	MonsterType t;
-	t.name = def.get<std::string>("name").substr(0, 32);
-	const auto outfitByName = [&](const std::string& n) { return g.assets().outfitId(n); };
-	if (auto outfit = assetArg(def["outfit"], outfitByName, "outfit")) {
-		t.outfit = *outfit;
+	MonsterType monsterType;
+	monsterType.name = definition.get<std::string>("name").substr(0, 32);
+	const auto outfitByName = [&](const std::string& outfitName) { return game.assets().outfitId(outfitName); };
+	if (auto outfit = assetArg(definition["outfit"], outfitByName, "outfit")) {
+		monsterType.outfit = *outfit;
 	}
-	t.health = std::max(1, def.get_or("health", t.health));
-	t.stepMs = std::clamp(def.get_or("stepMs", t.stepMs), 100, 5000);
-	t.armor = std::max(0, def.get_or("armor", t.armor));
-	t.defense = std::clamp(def.get_or("defense", t.defense), 0, 90);
-	t.experience = std::max(0, def.get_or("experience", t.experience));
-	t.viewRange = std::clamp(def.get_or("viewRange", t.viewRange), 1, 8);
-	t.passive = def.get_or("passive", t.passive);
-	if (const sol::optional<sol::table> attack = def["attack"]) {
-		t.minDamage = std::max(0, attack->get_or("min", t.minDamage));
-		t.maxDamage = std::max(t.minDamage, attack->get_or("max", t.maxDamage));
-		t.attackMs = std::clamp(attack->get_or("interval", t.attackMs), 200, 20000);
-		t.range = std::clamp(attack->get_or("range", t.range), 1, 7);
-		const auto missileByName = [&](const std::string& n) { return g.assets().missileId(n); };
+	monsterType.health = std::max(1, definition.get_or("health", monsterType.health));
+	monsterType.stepMilliseconds =
+	    std::clamp(definition.get_or("stepMilliseconds", monsterType.stepMilliseconds), 100, 5000);
+	monsterType.armor = std::max(0, definition.get_or("armor", monsterType.armor));
+	monsterType.defense = std::clamp(definition.get_or("defense", monsterType.defense), 0, 90);
+	monsterType.experience = std::max(0, definition.get_or("experience", monsterType.experience));
+	monsterType.viewRange = std::clamp(definition.get_or("viewRange", monsterType.viewRange), 1, 8);
+	monsterType.passive = definition.get_or("passive", monsterType.passive);
+	if (const sol::optional<sol::table> attack = definition["attack"]) {
+		monsterType.minDamage = std::max(0, attack->get_or("min", monsterType.minDamage));
+		monsterType.maxDamage = std::max(monsterType.minDamage, attack->get_or("max", monsterType.maxDamage));
+		monsterType.attackMilliseconds =
+		    std::clamp(attack->get_or("interval", monsterType.attackMilliseconds), 200, 20000);
+		monsterType.range = std::clamp(attack->get_or("range", monsterType.range), 1, 7);
+		const auto missileByName = [&](const std::string& missileName) { return game.assets().missileId(missileName); };
 		if (auto missile = assetArg((*attack)["missile"], missileByName, "missile")) {
-			t.missile = MissileId(*missile);
+			monsterType.missile = MissileId(*missile);
 		}
 	}
-	if (auto corpse = itemArg(g, def["corpse"])) {
-		t.corpse = *corpse;
+	if (auto corpse = itemArg(game, definition["corpse"])) {
+		monsterType.corpse = *corpse;
 	}
-	if (const sol::optional<sol::table> events = def["events"]) {
+	if (const sol::optional<sol::table> events = definition["events"]) {
 		for (const auto& [key, value] : *events) {
-			t.events.push_back(value.as<std::string>());
+			monsterType.events.push_back(value.as<std::string>());
 		}
 	}
-	return t;
+	return monsterType;
 }
 
-Spawn parseSpawn(const sol::table& def, const Game& g)
+Spawn parseSpawn(const sol::table& definition, const Game& game)
 {
-	Spawn s;
-	s.center = posFromLua(def.get<sol::table>("center"));
-	s.radius = std::clamp(def.get_or("radius", s.radius), 0, 15);
-	s.respawnSec = std::clamp(def.get_or("respawn", s.respawnSec), 1, 86400);
-	for (const auto& [key, value] : def.get<sol::table>("monsters")) {
+	Spawn spawn;
+	spawn.center = positionFromLua(definition.get<sol::table>("center"));
+	spawn.radius = std::clamp(definition.get_or("radius", spawn.radius), 0, 15);
+	spawn.respawnSeconds = std::clamp(definition.get_or("respawn", spawn.respawnSeconds), 1, 86400);
+	for (const auto& [key, value] : definition.get<sol::table>("monsters")) {
 		const sol::table entry = value.as<sol::table>();
-		Spawn::Entry e;
-		e.monster = entry.get<std::string>("name");
-		e.count = std::clamp(entry.get_or("count", 1), 0, 50);
-		if (!g.monsterType(e.monster)) {
-			throw std::runtime_error("spawn: unknown monster '" + e.monster + "'");
+		Spawn::Entry spawnEntry;
+		spawnEntry.monster = entry.get<std::string>("name");
+		spawnEntry.count = std::clamp(entry.get_or("count", 1), 0, 50);
+		if (!game.monsterType(spawnEntry.monster)) {
+			throw std::runtime_error("spawn: unknown monster '" + spawnEntry.monster + "'");
 		}
-		s.monsters.push_back(std::move(e));
+		spawn.monsters.push_back(std::move(spawnEntry));
 	}
-	if (s.monsters.empty()) {
+	if (spawn.monsters.empty()) {
 		throw std::runtime_error("spawn without monsters");
 	}
-	return s;
+	return spawn;
 }
 
-ItemAttributes parseItemAttributes(const sol::table& def)
+ItemAttributes parseItemAttributes(const sol::table& definition)
 {
-	ItemAttributes a;
-	if (const sol::optional<std::string> slot = def["slot"]) {
+	ItemAttributes attributes;
+	if (const sol::optional<std::string> slot = definition["slot"]) {
 		EquipSlot parsed;
 		if (!parseEquipSlot(*slot, parsed)) {
 			throw std::runtime_error("unknown equipment slot '" + *slot + "'");
 		}
-		a.slot = parsed;
+		attributes.slot = parsed;
 	}
-	a.attack = std::clamp(def.get_or("attack", 0), -1000, 1000);
-	a.defense = std::clamp(def.get_or("defense", 0), -100, 100);
-	a.armor = std::clamp(def.get_or("armor", 0), -1000, 1000);
-	a.maxHealth = std::clamp(def.get_or("maxHealth", 0), -100000, 100000);
-	a.speed = std::clamp(def.get_or("speed", 0), -90, 500);
-	return a;
+	attributes.attack = std::clamp(definition.get_or("attack", 0), -1000, 1000);
+	attributes.defense = std::clamp(definition.get_or("defense", 0), -100, 100);
+	attributes.armor = std::clamp(definition.get_or("armor", 0), -1000, 1000);
+	attributes.maxHealth = std::clamp(definition.get_or("maxHealth", 0), -100000, 100000);
+	attributes.speed = std::clamp(definition.get_or("speed", 0), -90, 500);
+	return attributes;
 }
 
 // ------------------------------------------------------------------ Creature usertype
 
-void addCreatureQueries(sol::usertype<LuaCreature>& t, Game& g)
+void addCreatureQueries(sol::usertype<LuaCreature>& luaType, Game& game)
 {
-	t["getId"] = [](LuaCreature& c) { return c.id; };
-	t["isValid"] = [&g](LuaCreature& c) { return g.getCreature(c.id) != nullptr; };
-	t["isPlayer"] = [&g](LuaCreature& c) {
-		const Creature* cr = g.getCreature(c.id);
-		return cr && cr->isPlayer();
+	luaType["getId"] = [](LuaCreature& luaCreature) { return luaCreature.id; };
+	luaType["isValid"] = [&game](LuaCreature& luaCreature) { return game.getCreature(luaCreature.id) != nullptr; };
+	luaType["isPlayer"] = [&game](LuaCreature& luaCreature) {
+		const Creature* creature = game.getCreature(luaCreature.id);
+		return creature && creature->isPlayer();
 	};
-	t["isNpc"] = [&g](LuaCreature& c) {
-		const Creature* cr = g.getCreature(c.id);
-		return cr && cr->isNpc();
+	luaType["isNpc"] = [&game](LuaCreature& luaCreature) {
+		const Creature* creature = game.getCreature(luaCreature.id);
+		return creature && creature->isNpc();
 	};
-	t["isMonster"] = [&g](LuaCreature& c) {
-		const Creature* cr = g.getCreature(c.id);
-		return cr && cr->isMonster();
+	luaType["isMonster"] = [&game](LuaCreature& luaCreature) {
+		const Creature* creature = game.getCreature(luaCreature.id);
+		return creature && creature->isMonster();
 	};
-	t["getName"] = [&g](LuaCreature& c) -> sol::optional<std::string> {
-		const Creature* cr = g.getCreature(c.id);
-		if (!cr) {
+	luaType["getName"] = [&game](LuaCreature& luaCreature) -> sol::optional<std::string> {
+		const Creature* creature = game.getCreature(luaCreature.id);
+		if (!creature) {
 			return sol::nullopt;
 		}
-		return cr->name();
+		return creature->name();
 	};
-	t["getPosition"] = [&g](LuaCreature& c, sol::this_state ts) -> sol::object {
-		const Creature* cr = g.getCreature(c.id);
-		if (!cr) {
+	luaType["getPosition"] = [&game](LuaCreature& luaCreature, sol::this_state luaState) -> sol::object {
+		const Creature* creature = game.getCreature(luaCreature.id);
+		if (!creature) {
 			return sol::lua_nil;
 		}
-		return posToLua(ts, cr->pos);
+		return positionToLua(luaState, creature->position);
 	};
-	t["getDirection"] = [&g](LuaCreature& c) -> int {
-		const Creature* cr = g.getCreature(c.id);
-		return cr ? int(cr->info.dir) : -1;
+	luaType["getDirection"] = [&game](LuaCreature& luaCreature) -> int {
+		const Creature* creature = game.getCreature(luaCreature.id);
+		return creature ? int(creature->info.direction) : -1;
 	};
-	t["getOutfit"] = [&g](LuaCreature& c) -> int {
-		const Creature* cr = g.getCreature(c.id);
-		return cr ? int(cr->info.outfit) : -1;
+	luaType["getOutfit"] = [&game](LuaCreature& luaCreature) -> int {
+		const Creature* creature = game.getCreature(luaCreature.id);
+		return creature ? int(creature->info.outfit) : -1;
 	};
-	t["getStepMs"] = [&g](LuaCreature& c) -> int {
-		const Creature* cr = g.getCreature(c.id);
-		return cr ? int(cr->info.stepMs) : 0;
+	luaType["getStepMilliseconds"] = [&game](LuaCreature& luaCreature) -> int {
+		const Creature* creature = game.getCreature(luaCreature.id);
+		return creature ? int(creature->info.stepMilliseconds) : 0;
 	};
-	t["getTarget"] = [&g](LuaCreature& c, sol::this_state ts) -> sol::object {
-		const Creature* cr = g.getCreature(c.id);
-		return creatureOrNil(ts, cr && cr->attackTarget ? g.getCreature(cr->attackTarget) : nullptr);
+	luaType["getTarget"] = [&game](LuaCreature& luaCreature, sol::this_state luaState) -> sol::object {
+		const Creature* creature = game.getCreature(luaCreature.id);
+		return creatureOrNil(luaState,
+		                     creature && creature->attackTarget ? game.getCreature(creature->attackTarget) : nullptr);
 	};
 }
 
-void addCreatureStats(sol::usertype<LuaCreature>& t, Game& g)
+void addCreatureStats(sol::usertype<LuaCreature>& luaType, Game& game)
 {
-	t["getHealth"] = [&g](LuaCreature& c) -> int {
-		const Creature* cr = g.getCreature(c.id);
-		return cr ? cr->health : 0;
+	luaType["getHealth"] = [&game](LuaCreature& luaCreature) -> int {
+		const Creature* creature = game.getCreature(luaCreature.id);
+		return creature ? creature->health : 0;
 	};
-	t["getMaxHealth"] = [&g](LuaCreature& c) -> int {
-		const Creature* cr = g.getCreature(c.id);
-		return cr ? cr->maxHealth : 0;
+	luaType["getMaxHealth"] = [&game](LuaCreature& luaCreature) -> int {
+		const Creature* creature = game.getCreature(luaCreature.id);
+		return creature ? creature->maxHealth : 0;
 	};
-	t["addHealth"] = [&g](LuaCreature& c, int amount) {
-		Creature* cr = g.getCreature(c.id);
-		if (cr && amount != 0) {
-			g.changeHealth(*cr, nullptr, std::clamp(amount, -100000, 100000));
+	luaType["addHealth"] = [&game](LuaCreature& luaCreature, int amount) {
+		Creature* creature = game.getCreature(luaCreature.id);
+		if (creature && amount != 0) {
+			game.changeHealth(*creature, nullptr, std::clamp(amount, -100000, 100000));
 		}
 	};
-	t["getLevel"] = [&g](LuaCreature& c) -> int {
-		const Player* p = g.getPlayer(c.id);
-		return p ? p->level : 0;
+	luaType["getLevel"] = [&game](LuaCreature& luaCreature) -> int {
+		const Player* player = game.getPlayer(luaCreature.id);
+		return player ? player->level : 0;
 	};
-	t["getExperience"] = [&g](LuaCreature& c) -> int64_t {
-		const Player* p = g.getPlayer(c.id);
-		return p ? int64_t(p->experience) : 0;
+	luaType["getExperience"] = [&game](LuaCreature& luaCreature) -> int64_t {
+		const Player* player = game.getPlayer(luaCreature.id);
+		return player ? int64_t(player->experience) : 0;
 	};
-	t["addExperience"] = [&g](LuaCreature& c, int64_t amount) {
-		Player* p = g.getPlayer(c.id);
-		if (p && amount > 0) {
-			g.addExperience(*p, uint64_t(amount));
+	luaType["addExperience"] = [&game](LuaCreature& luaCreature, int64_t amount) {
+		Player* player = game.getPlayer(luaCreature.id);
+		if (player && amount > 0) {
+			game.addExperience(*player, uint64_t(amount));
 		}
 	};
 	// Totals of the worn equipment: {attack, defense, armor, maxHealth, speed}.
-	t["getEquipmentBonus"] = [&g](LuaCreature& c, sol::this_state ts) -> sol::object {
-		const Player* p = g.getPlayer(c.id);
-		if (!p) {
+	luaType["getEquipmentBonus"] = [&game](LuaCreature& luaCreature, sol::this_state luaState) -> sol::object {
+		const Player* player = game.getPlayer(luaCreature.id);
+		if (!player) {
 			return sol::lua_nil;
 		}
-		sol::state_view lua(ts);
-		return lua.create_table_with("attack", p->bonus.attack, "defense", p->bonus.defense, "armor", p->bonus.armor,
-		                             "maxHealth", p->bonus.maxHealth, "speed", p->bonus.speed);
+		sol::state_view lua(luaState);
+		return lua.create_table_with("attack", player->bonus.attack, "defense", player->bonus.defense, "armor",
+		                             player->bonus.armor, "maxHealth", player->bonus.maxHealth, "speed",
+		                             player->bonus.speed);
 	};
 }
 
-void addCreatureActions(sol::usertype<LuaCreature>& t, Game& g)
+void addCreatureActions(sol::usertype<LuaCreature>& luaType, Game& game)
 {
-	t["sendMessage"] = [&g](LuaCreature& c, const std::string& text, sol::optional<int> type) {
-		if (Player* p = g.getPlayer(c.id)) {
-			g.sendTextMessage(*p, text, static_cast<MessageType>(std::clamp(type.value_or(0), 0, 3)));
+	luaType["sendMessage"] = [&game](LuaCreature& luaCreature, const std::string& text, sol::optional<int> type) {
+		if (Player* player = game.getPlayer(luaCreature.id)) {
+			game.sendTextMessage(*player, text, static_cast<MessageType>(std::clamp(type.value_or(0), 0, 3)));
 		}
 	};
-	t["say"] = [&g](LuaCreature& c, const std::string& text) {
-		if (Creature* cr = g.getCreature(c.id)) {
-			g.creatureSay(*cr, text.substr(0, 255));
+	luaType["say"] = [&game](LuaCreature& luaCreature, const std::string& text) {
+		if (Creature* creature = game.getCreature(luaCreature.id)) {
+			game.creatureSay(*creature, text.substr(0, 255));
 		}
 	};
-	t["teleport"] = [&g](LuaCreature& c, sol::table pos) {
-		Creature* cr = g.getCreature(c.id);
-		if (!cr) {
+	luaType["teleport"] = [&game](LuaCreature& luaCreature, sol::table position) {
+		Creature* creature = game.getCreature(luaCreature.id);
+		if (!creature) {
 			return false;
 		}
-		return g.teleportCreature(*cr, posFromLua(pos));
+		return game.teleportCreature(*creature, positionFromLua(position));
 	};
-	t["move"] = [&g](LuaCreature& c, int dir) {
-		Creature* cr = g.getCreature(c.id);
-		if (!cr || !isValidDirectionValue(dir) || Clock::now() < cr->nextStepAt) {
+	luaType["move"] = [&game](LuaCreature& luaCreature, int direction) {
+		Creature* creature = game.getCreature(luaCreature.id);
+		if (!creature || !isValidDirectionValue(direction) || Clock::now() < creature->nextStepAt) {
 			return false;
 		}
-		return g.walkCreature(*cr, static_cast<Direction>(dir));
+		return game.walkCreature(*creature, static_cast<Direction>(direction));
 	};
-	t["turn"] = [&g](LuaCreature& c, int dir) {
-		Creature* cr = g.getCreature(c.id);
-		if (cr && isValidDirectionValue(dir)) {
-			g.turnCreature(*cr, static_cast<Direction>(dir));
+	luaType["turn"] = [&game](LuaCreature& luaCreature, int direction) {
+		Creature* creature = game.getCreature(luaCreature.id);
+		if (creature && isValidDirectionValue(direction)) {
+			game.turnCreature(*creature, static_cast<Direction>(direction));
 		}
 	};
 }
 
 // creature:registerEvent(name) / unregisterEvent(name): which CreatureEvents fire for this creature.
-void addCreatureEvents(sol::usertype<LuaCreature>& t, Game& g, ScriptEngine& engine)
+void addCreatureEvents(sol::usertype<LuaCreature>& luaType, Game& game, ScriptEngine& engine)
 {
-	t["registerEvent"] = [&g, &engine](LuaCreature& c, const std::string& name) {
-		Creature* cr = g.getCreature(c.id);
-		if (!cr) {
+	luaType["registerEvent"] = [&game, &engine](LuaCreature& luaCreature, const std::string& name) {
+		Creature* creature = game.getCreature(luaCreature.id);
+		if (!creature) {
 			return false;
 		}
 		if (!engine.hasCreatureEvent(name)) {
 			throw std::runtime_error("registerEvent: no creature event named '" + name + "'");
 		}
-		return cr->registerEvent(name);
+		return creature->registerEvent(name);
 	};
-	t["unregisterEvent"] = [&g](LuaCreature& c, const std::string& name) {
-		Creature* cr = g.getCreature(c.id);
-		return cr && cr->unregisterEvent(name);
+	luaType["unregisterEvent"] = [&game](LuaCreature& luaCreature, const std::string& name) {
+		Creature* creature = game.getCreature(luaCreature.id);
+		return creature && creature->unregisterEvent(name);
 	};
-	t["getEvents"] = [&g](LuaCreature& c, sol::this_state ts) {
-		sol::state_view lua(ts);
+	luaType["getEvents"] = [&game](LuaCreature& luaCreature, sol::this_state luaState) {
+		sol::state_view lua(luaState);
 		sol::table out = lua.create_table();
-		if (const Creature* cr = g.getCreature(c.id)) {
+		if (const Creature* creature = game.getCreature(luaCreature.id)) {
 			int i = 1;
-			for (const std::string& name : cr->events) {
+			for (const std::string& name : creature->events) {
 				out[i++] = name;
 			}
 		}
@@ -453,158 +458,164 @@ void addCreatureEvents(sol::usertype<LuaCreature>& t, Game& g, ScriptEngine& eng
 	};
 }
 
-void addPlayerItems(sol::usertype<LuaCreature>& t, Game& g)
+void addPlayerItems(sol::usertype<LuaCreature>& luaType, Game& game)
 {
 	// player:addItem(idOrName, count) -> count placed into the inventory (the rest lies at the player's feet)
-	t["addItem"] = [&g](LuaCreature& c, sol::object item, sol::optional<int> count) -> int {
-		Player* p = g.getPlayer(c.id);
-		const auto id = itemArg(g, item);
-		if (!p || !id) {
+	luaType["addItem"] = [&game](LuaCreature& luaCreature, sol::object item, sol::optional<int> count) -> int {
+		Player* player = game.getPlayer(luaCreature.id);
+		const auto id = itemArg(game, item);
+		if (!player || !id) {
 			return 0;
 		}
-		return g.giveItem(*p, Item(*id, countArg(count)));
+		return game.giveItem(*player, Item(*id, countArg(count)));
 	};
-	t["removeItem"] = [&g](LuaCreature& c, sol::object item, sol::optional<int> count) {
-		Player* p = g.getPlayer(c.id);
-		const auto id = itemArg(g, item);
-		return p && id && g.takeItem(*p, *id, countArg(count));
+	luaType["removeItem"] = [&game](LuaCreature& luaCreature, sol::object item, sol::optional<int> count) {
+		Player* player = game.getPlayer(luaCreature.id);
+		const auto id = itemArg(game, item);
+		return player && id && game.takeItem(*player, *id, countArg(count));
 	};
-	t["getItemCount"] = [&g](LuaCreature& c, sol::object item) -> int64_t {
-		const Player* p = g.getPlayer(c.id);
-		const auto id = itemArg(g, item);
-		return p && id ? int64_t(g.itemCount(*p, *id)) : 0;
+	luaType["getItemCount"] = [&game](LuaCreature& luaCreature, sol::object item) -> int64_t {
+		const Player* player = game.getPlayer(luaCreature.id);
+		const auto id = itemArg(game, item);
+		return player && id ? int64_t(game.itemCount(*player, *id)) : 0;
 	};
-	t["removeInventoryItem"] = [&g](LuaCreature& c, int slot, sol::optional<int> count) {
-		Player* p = g.getPlayer(c.id);
-		return p && slot >= 0 && slot < 256 && g.removeInventoryItem(*p, uint8_t(slot), countArg(count));
+	luaType["removeInventoryItem"] = [&game](LuaCreature& luaCreature, int slot, sol::optional<int> count) {
+		Player* player = game.getPlayer(luaCreature.id);
+		return player && slot >= 0 && slot < 256 && game.removeInventoryItem(*player, uint8_t(slot), countArg(count));
 	};
-	t["getEquipment"] = [&g](LuaCreature& c, const std::string& slotName, sol::this_state ts) -> sol::object {
-		const Player* p = g.getPlayer(c.id);
+	luaType["getEquipment"] = [&game](LuaCreature& luaCreature, const std::string& slotName,
+	                                  sol::this_state luaState) -> sol::object {
+		const Player* player = game.getPlayer(luaCreature.id);
 		EquipSlot slot;
-		if (!p || !parseEquipSlot(slotName, slot)) {
+		if (!player || !parseEquipSlot(slotName, slot)) {
 			return sol::lua_nil;
 		}
-		const auto& item = p->equipment.slot(slot);
+		const auto& item = player->equipment.slot(slot);
 		if (!item) {
 			return sol::lua_nil;
 		}
 		const ItemLocation location = ItemLocation::equipment(slot);
-		return itemToLua(ts, g, *item, std::nullopt, &location);
+		return itemToLua(luaState, game, *item, std::nullopt, &location);
 	};
 }
 
-void addCreatureStorage(sol::usertype<LuaCreature>& t, Game& g)
+void addCreatureStorage(sol::usertype<LuaCreature>& luaType, Game& game)
 {
-	t["getStorage"] = [&g](LuaCreature& c, const std::string& key) -> sol::optional<int64_t> {
-		const Player* p = g.getPlayer(c.id);
-		if (!p) {
+	luaType["getStorage"] = [&game](LuaCreature& luaCreature, const std::string& key) -> sol::optional<int64_t> {
+		const Player* player = game.getPlayer(luaCreature.id);
+		if (!player) {
 			return sol::nullopt;
 		}
-		const auto it = p->storage.find(key);
-		if (it == p->storage.end()) {
+		const auto found = player->storage.find(key);
+		if (found == player->storage.end()) {
 			return sol::nullopt;
 		}
-		return it->second;
+		return found->second;
 	};
-	t["setStorage"] = [&g](LuaCreature& c, const std::string& key, sol::optional<int64_t> v) {
-		Player* p = g.getPlayer(c.id);
-		if (!p) {
+	luaType["setStorage"] = [&game](LuaCreature& luaCreature, const std::string& key, sol::optional<int64_t> value) {
+		Player* player = game.getPlayer(luaCreature.id);
+		if (!player) {
 			return;
 		}
-		if (v) {
-			p->storage[key] = *v;
+		if (value) {
+			player->storage[key] = *value;
 		} else {
-			p->storage.erase(key);
+			player->storage.erase(key);
 		}
 	};
 }
 
 // ------------------------------------------------------------------ Game table
 
-void addGameQueries(sol::table& api, Game& g)
+void addGameQueries(sol::table& api, Game& game)
 {
-	api.set_function("getPlayers", [&g](sol::this_state ts) {
-		sol::state_view lua(ts);
-		sol::table t = lua.create_table();
+	api.set_function("getPlayers", [&game](sol::this_state luaState) {
+		sol::state_view lua(luaState);
+		sol::table table = lua.create_table();
 		int i = 1;
-		for (Player* p : g.players()) {
-			t[i++] = LuaCreature{p->id()};
+		for (Player* player : game.players()) {
+			table[i++] = LuaCreature{player->id()};
 		}
-		return t;
+		return table;
 	});
-	api.set_function("getPlayerByName", [&g](const std::string& name) -> sol::optional<LuaCreature> {
-		if (Player* p = g.getPlayerByName(name)) {
-			return LuaCreature{p->id()};
+	api.set_function("getPlayerByName", [&game](const std::string& name) -> sol::optional<LuaCreature> {
+		if (Player* player = game.getPlayerByName(name)) {
+			return LuaCreature{player->id()};
 		}
 		return sol::nullopt;
 	});
-	api.set_function("getCreature", [&g](uint32_t id) -> sol::optional<LuaCreature> {
-		if (g.getCreature(id)) {
+	api.set_function("getCreature", [&game](uint32_t id) -> sol::optional<LuaCreature> {
+		if (game.getCreature(id)) {
 			return LuaCreature{id};
 		}
 		return sol::nullopt;
 	});
-	api.set_function("isWalkable", [&g](sol::table pos) {
-		const Tile* t = g_map.getTile(posFromLua(pos));
-		return t && t->isFree(g.items());
+	api.set_function("isWalkable", [&game](sol::table position) {
+		const Tile* tile = g_map.getTile(positionFromLua(position));
+		return tile && tile->isFree(game.items());
 	});
-	api.set_function("getItemName", [&g](int id) -> std::string {
-		const ItemType* t = id > 0 && id <= 0xFFFF ? g.items().get(uint16_t(id)) : nullptr;
-		return t ? t->name : "";
+	api.set_function("getItemName", [&game](int id) -> std::string {
+		const ItemType* itemType = id > 0 && id <= 0xFFFF ? game.items().get(uint16_t(id)) : nullptr;
+		return itemType ? itemType->name : "";
 	});
 }
 
-void addGameWorldApi(sol::table& api, Game& g)
+void addGameWorldApi(sol::table& api, Game& game)
 {
-	api.set_function("broadcast", [&g](const std::string& text) { g.broadcast(text); });
+	api.set_function("broadcast", [&game](const std::string& text) { game.broadcast(text); });
 	// Game.sendEffect(pos, effect): effect id or name (Data/assets.json)
-	api.set_function("sendEffect", [&g](sol::table pos, sol::object effect) {
-		const auto id = assetArg(effect, [&](const std::string& n) { return g.assets().effectId(n); }, "effect");
-		if (id && g.assets().effect(*id)) {
-			g.sendEffect(posFromLua(pos), EffectId(*id));
+	api.set_function("sendEffect", [&game](sol::table position, sol::object effect) {
+		const auto id = assetArg(
+		    effect, [&](const std::string& effectName) { return game.assets().effectId(effectName); }, "effect");
+		if (id && game.assets().effect(*id)) {
+			game.sendEffect(positionFromLua(position), EffectId(*id));
 		}
 	});
 	// Game.sendDistanceEffect(fromPos, toPos, missile): a missile (id or name) flying from one tile to another.
-	api.set_function("sendDistanceEffect", [&g](sol::table from, sol::table to, sol::object missile) {
-		const auto id = assetArg(missile, [&](const std::string& n) { return g.assets().missileId(n); }, "missile");
-		if (id && g.assets().missile(*id)) {
-			g.sendDistanceEffect(posFromLua(from), posFromLua(to), MissileId(*id));
+	api.set_function("sendDistanceEffect", [&game](sol::table from, sol::table to, sol::object missile) {
+		const auto id = assetArg(
+		    missile, [&](const std::string& missileName) { return game.assets().missileId(missileName); }, "missile");
+		if (id && game.assets().missile(*id)) {
+			game.sendDistanceEffect(positionFromLua(from), positionFromLua(to), MissileId(*id));
 		}
 	});
-	api.set_function("createItem", [&g](sol::table pos, sol::object item, sol::optional<int> count) {
-		const auto id = itemArg(g, item);
+	api.set_function("createItem", [&game](sol::table position, sol::object item, sol::optional<int> count) {
+		const auto id = itemArg(game, item);
 		// larger counts are split into several stacks of the type's maxStack
-		return id && g.addItem(posFromLua(pos), Item(*id, countArg(count)));
+		return id && game.addItem(positionFromLua(position), Item(*id, countArg(count)));
 	});
-	api.set_function("removeItem", [&g](sol::table pos, sol::object item, sol::optional<int> count) {
-		const auto id = itemArg(g, item);
-		return id && g.removeItem(posFromLua(pos), *id, countArg(count));
+	api.set_function("removeItem", [&game](sol::table position, sol::object item, sol::optional<int> count) {
+		const auto id = itemArg(game, item);
+		return id && game.removeItem(positionFromLua(position), *id, countArg(count));
 	});
 	// Game.setChunkPermanent(pos, permanent): the chunk containing pos is never unloaded while permanent.
-	api.set_function("setChunkPermanent", [](sol::table pos, bool permanent) {
-		g_map.setChunkPermanent(Map::chunkKeyOf(posFromLua(pos)), permanent);
+	api.set_function("setChunkPermanent", [](sol::table position, bool permanent) {
+		g_map.setChunkPermanent(Map::chunkKeyOf(positionFromLua(position)), permanent);
 		return true;
 	});
-	api.set_function("isChunkPermanent",
-	                 [](sol::table pos) { return g_map.isChunkPermanent(Map::chunkKeyOf(posFromLua(pos))); });
-	api.set_function("isChunkLoaded",
-	                 [](sol::table pos) { return g_map.isChunkLoaded(Map::chunkKeyOf(posFromLua(pos))); });
+	api.set_function("isChunkPermanent", [](sol::table position) {
+		return g_map.isChunkPermanent(Map::chunkKeyOf(positionFromLua(position)));
+	});
+	api.set_function("isChunkLoaded", [](sol::table position) {
+		return g_map.isChunkLoaded(Map::chunkKeyOf(positionFromLua(position)));
+	});
 }
 
-void addGameCreatureApi(sol::table& api, Game& g)
+void addGameCreatureApi(sol::table& api, Game& game)
 {
-	api.set_function("removeNpc", [&g](LuaCreature c) { g.removeNpc(c.id); });
-	api.set_function("createMonster", [&g](const std::string& name, sol::table pos) -> sol::optional<LuaCreature> {
-		Monster* m = g.createMonster(name, posFromLua(pos));
-		if (!m) {
-			return sol::nullopt;
-		}
-		return LuaCreature{m->id()};
-	});
-	api.set_function("removeCreature", [&g](LuaCreature c) {
-		const Creature* cr = g.getCreature(c.id);
-		if (cr && !cr->isPlayer()) {
-			g.removeCreature(c.id);
+	api.set_function("removeNpc", [&game](LuaCreature luaCreature) { game.removeNpc(luaCreature.id); });
+	api.set_function("createMonster",
+	                 [&game](const std::string& name, sol::table position) -> sol::optional<LuaCreature> {
+		                 Monster* monster = game.createMonster(name, positionFromLua(position));
+		                 if (!monster) {
+			                 return sol::nullopt;
+		                 }
+		                 return LuaCreature{monster->id()};
+	                 });
+	api.set_function("removeCreature", [&game](LuaCreature luaCreature) {
+		const Creature* creature = game.getCreature(luaCreature.id);
+		if (creature && !creature->isPlayer()) {
+			game.removeCreature(luaCreature.id);
 		}
 	});
 }
@@ -636,9 +647,9 @@ void ScriptEngine::clearHandlers()
 	m_impl->npcs.clear();
 }
 
-bool ScriptEngine::load(const std::filesystem::path& luaDir)
+bool ScriptEngine::load(const std::filesystem::path& luaDirectory)
 {
-	m_luaDir = luaDir;
+	m_luaDirectory = luaDirectory;
 	m_impl = std::make_unique<Impl>();
 	openSandbox();
 	registerConstants();
@@ -663,7 +674,7 @@ void ScriptEngine::openSandbox()
 	                   sol::lib::bit32, sol::lib::jit);
 	lua["dofile"] = sol::lua_nil;
 	lua["loadfile"] = sol::lua_nil;
-	lua["package"]["path"] = (m_luaDir / "modules" / "?.lua").generic_string();
+	lua["package"]["path"] = (m_luaDirectory / "modules" / "?.lua").generic_string();
 	lua["package"]["cpath"] = "";
 	lua.set_function("print", &luaPrint);
 }
@@ -702,13 +713,13 @@ void ScriptEngine::registerCreatureApi()
 	addCreatureEvents(type, m_game, *this);
 	addPlayerItems(type, m_game);
 	addCreatureStorage(type, m_game);
-	Impl* im = m_impl.get();
-	type["data"] = [im](LuaCreature& c) -> sol::object {
-		const auto it = im->npcs.find(c.id);
-		if (it == im->npcs.end()) {
+	Impl* impl = m_impl.get();
+	type["data"] = [impl](LuaCreature& luaCreature) -> sol::object {
+		const auto found = impl->npcs.find(luaCreature.id);
+		if (found == impl->npcs.end()) {
 			return sol::lua_nil;
 		}
-		return it->second.data;
+		return found->second.data;
 	};
 }
 
@@ -716,20 +727,20 @@ void ScriptEngine::registerCreatureApi()
 void ScriptEngine::registerScriptFunctions()
 {
 	auto& lua = m_impl->lua;
-	Impl* im = m_impl.get();
+	Impl* impl = m_impl.get();
 	// addEvent(delayMs, callback) -> event id; the callback runs once on the game scheduler.
-	lua.set_function("addEvent", [this, im](int delayMs, sol::protected_function callback) {
+	lua.set_function("addEvent", [this, impl](int delayMilliseconds, sol::protected_function callback) {
 		auto taskIdHolder = std::make_shared<Scheduler::TaskId>(Scheduler::INVALID_TASK);
 		const Scheduler::TaskId taskId =
-		    m_game.scheduler().schedule(std::chrono::milliseconds(std::max(0, delayMs)),
+		    m_game.scheduler().schedule(std::chrono::milliseconds(std::max(0, delayMilliseconds)),
 		                                [this, taskIdHolder] { runScheduledEvent(*taskIdHolder); });
 		*taskIdHolder = taskId;
-		im->scheduledEvents.emplace(taskId, std::move(callback));
+		impl->scheduledEvents.emplace(taskId, std::move(callback));
 		return taskId;
 	});
 	// stopEvent(id) -> true when the event was still pending and is now cancelled.
-	lua.set_function("stopEvent", [this, im](Scheduler::TaskId taskId) {
-		if (im->scheduledEvents.erase(taskId) == 0) {
+	lua.set_function("stopEvent", [this, impl](Scheduler::TaskId taskId) {
+		if (impl->scheduledEvents.erase(taskId) == 0) {
 			return false;
 		}
 		return m_game.scheduler().cancel(taskId);
@@ -740,30 +751,31 @@ void ScriptEngine::registerScriptFunctions()
 void ScriptEngine::registerEngineApi()
 {
 	sol::table api = m_impl->lua.create_named_table("Engine");
-	Impl* im = m_impl.get();
-	Game& g = m_game;
+	Impl* impl = m_impl.get();
+	Game& game = m_game;
 	api.set_function("registerCreatureEvent",
-	                 [im](const std::string& name, const std::string& type, sol::protected_function fn) {
+	                 [impl](const std::string& name, const std::string& type, sol::protected_function function) {
 		                 if (!isOneOf(kCreatureEventTypes, type)) {
 			                 throw std::runtime_error("unknown creature event type '" + type + "'");
 		                 }
-		                 im->creatureEvents[name][type] = std::move(fn);
+		                 impl->creatureEvents[name][type] = std::move(function);
 	                 });
-	api.set_function("registerGlobalEvent", [im](const std::string& name, const std::string& type,
-	                                             sol::protected_function fn, sol::optional<int> intervalMs) {
-		if (!isOneOf(kGlobalEventTypes, type)) {
-			throw std::runtime_error("unknown global event type '" + type + "'");
-		}
-		Impl::GlobalEvent ev{name, type, std::move(fn),
-		                     std::chrono::milliseconds(std::max(50, intervalMs.value_or(1000)))};
-		ev.nextRun = Clock::now() + ev.interval;
-		im->globalEvents.push_back(std::move(ev));
-	});
-	api.set_function("registerTalkAction", [im](const std::string& words, sol::protected_function fn) {
+	api.set_function(
+	    "registerGlobalEvent", [impl](const std::string& name, const std::string& type,
+	                                  sol::protected_function function, sol::optional<int> intervalMilliseconds) {
+		    if (!isOneOf(kGlobalEventTypes, type)) {
+			    throw std::runtime_error("unknown global event type '" + type + "'");
+		    }
+		    Impl::GlobalEvent globalEvent{name, type, std::move(function),
+		                                  std::chrono::milliseconds(std::max(50, intervalMilliseconds.value_or(1000)))};
+		    globalEvent.nextRun = Clock::now() + globalEvent.interval;
+		    impl->globalEvents.push_back(std::move(globalEvent));
+	    });
+	api.set_function("registerTalkAction", [impl](const std::string& words, sol::protected_function function) {
 		if (words.empty()) {
 			throw std::runtime_error("talk action without words");
 		}
-		im->talkActions.emplace_back(words, std::move(fn));
+		impl->talkActions.emplace_back(words, std::move(function));
 	});
 	// registerAction("id" | "aid", value, onUse) / registerMoveEvent("id" | "aid", value, onStepIn)
 	const auto keyed = [](const std::string& kind, int value) {
@@ -772,35 +784,37 @@ void ScriptEngine::registerEngineApi()
 		}
 		return uint16_t(value);
 	};
-	api.set_function("registerAction", [im, keyed](const std::string& kind, int value, sol::protected_function fn) {
-		(kind == "aid" ? im->useByActionId : im->useByItemId)[keyed(kind, value)] = std::move(fn);
-	});
-	api.set_function("registerMoveEvent", [im, keyed](const std::string& kind, int value, sol::protected_function fn) {
-		(kind == "aid" ? im->stepInByActionId : im->stepInByItemId)[keyed(kind, value)] = std::move(fn);
-	});
-	api.set_function("registerCallback", [im](const std::string& type, sol::protected_function fn) {
+	api.set_function(
+	    "registerAction", [impl, keyed](const std::string& kind, int value, sol::protected_function function) {
+		    (kind == "aid" ? impl->useByActionId : impl->useByItemId)[keyed(kind, value)] = std::move(function);
+	    });
+	api.set_function(
+	    "registerMoveEvent", [impl, keyed](const std::string& kind, int value, sol::protected_function function) {
+		    (kind == "aid" ? impl->stepInByActionId : impl->stepInByItemId)[keyed(kind, value)] = std::move(function);
+	    });
+	api.set_function("registerCallback", [impl](const std::string& type, sol::protected_function function) {
 		if (!isOneOf(kCallbackTypes, type)) {
 			throw std::runtime_error("unknown event callback '" + type + "'");
 		}
-		im->callbacks[type].push_back(std::move(fn));
+		impl->callbacks[type].push_back(std::move(function));
 	});
-	api.set_function("registerMonsterType", [&g](sol::table def) {
+	api.set_function("registerMonsterType", [&game](sol::table definition) {
 		std::string error;
-		if (!g.registerMonsterType(parseMonsterType(def, g), error)) {
+		if (!game.registerMonsterType(parseMonsterType(definition, game), error)) {
 			throw std::runtime_error(error);
 		}
 	});
-	api.set_function("registerSpawn", [&g](sol::table def) { g.addSpawn(parseSpawn(def, g)); });
+	api.set_function("registerSpawn", [&game](sol::table definition) { game.addSpawn(parseSpawn(definition, game)); });
 	// Engine.setItemAttributes(idOrName, {slot, attack, defense, armor, maxHealth, speed})
-	api.set_function("setItemAttributes", [&g](sol::object item, sol::table def) {
-		const auto id = itemArg(g, item);
+	api.set_function("setItemAttributes", [&game](sol::object item, sol::table definition) {
+		const auto id = itemArg(game, item);
 		if (!id) {
 			throw std::runtime_error("setItemAttributes: expected an item id or name");
 		}
-		g.mutableItems().getMutable(*id)->attributes = parseItemAttributes(def);
+		game.mutableItems().getMutable(*id)->attributes = parseItemAttributes(definition);
 	});
-	api.set_function("itemId", [&g](const std::string& name) -> sol::optional<int> {
-		if (const ItemType* type = g.items().findByName(name)) {
+	api.set_function("itemId", [&game](const std::string& name) -> sol::optional<int> {
+		if (const ItemType* type = game.items().findByName(name)) {
 			return int(type->id);
 		}
 		return sol::nullopt;
@@ -813,9 +827,9 @@ void ScriptEngine::registerGameApi()
 	addGameQueries(api, m_game);
 	addGameWorldApi(api, m_game);
 	addGameCreatureApi(api, m_game);
-	Impl* im = m_impl.get();
-	api.set_function("time", [im] {
-		return std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - im->startTime).count();
+	Impl* impl = m_impl.get();
+	api.set_function("time", [impl] {
+		return std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - impl->startTime).count();
 	});
 	registerNpcApi();
 }
@@ -824,27 +838,28 @@ void ScriptEngine::registerGameApi()
 void ScriptEngine::registerNpcApi()
 {
 	sol::table api = m_impl->lua["Game"];
-	Game& g = m_game;
-	Impl* im = m_impl.get();
-	api.set_function("createNpc", [&g, im](sol::table def) -> sol::optional<LuaCreature> {
-		const std::string name = def.get_or<std::string>("name", "NPC");
-		const auto outfit =
-		    assetArg(def["outfit"], [&](const std::string& n) { return g.assets().outfitId(n); }, "outfit");
-		Npc* n = g.createNpc(name, outfit.value_or(0), posFromLua(def.get<sol::table>("pos")));
-		if (!n) {
+	Game& game = m_game;
+	Impl* impl = m_impl.get();
+	api.set_function("createNpc", [&game, impl](sol::table definition) -> sol::optional<LuaCreature> {
+		const std::string name = definition.get_or<std::string>("name", "NPC");
+		const auto outfit = assetArg(
+		    definition["outfit"], [&](const std::string& outfitName) { return game.assets().outfitId(outfitName); },
+		    "outfit");
+		Npc* npc = game.createNpc(name, outfit.value_or(0), positionFromLua(definition.get<sol::table>("position")));
+		if (!npc) {
 			return sol::nullopt;
 		}
-		n->wanderRadius = std::clamp(def.get_or("radius", 3), 0, 20);
-		Impl::NpcScript s;
-		if (auto f = optionalFunction(def, "onThink")) {
-			s.think = *f;
+		npc->wanderRadius = std::clamp(definition.get_or("radius", 3), 0, 20);
+		Impl::NpcScript npcScript;
+		if (auto function = optionalFunction(definition, "onThink")) {
+			npcScript.think = *function;
 		}
-		if (auto f = optionalFunction(def, "onHear")) {
-			s.hear = *f;
+		if (auto function = optionalFunction(definition, "onHear")) {
+			npcScript.hear = *function;
 		}
-		s.data = im->lua.create_table();
-		im->npcs[n->id()] = std::move(s);
-		return LuaCreature{n->id()};
+		npcScript.data = impl->lua.create_table();
+		impl->npcs[npc->id()] = std::move(npcScript);
+		return LuaCreature{npc->id()};
 	});
 }
 
@@ -854,36 +869,36 @@ void ScriptEngine::registerNpcApi()
 size_t ScriptEngine::runScripts()
 {
 	size_t count = 0;
-	for (const char* dir : {"lib", "items", "monsters", "events", "scripts", "world"}) {
-		count += runDirectory(m_luaDir / dir);
+	for (const char* subdirectory : {"lib", "items", "monsters", "events", "scripts", "world"}) {
+		count += runDirectory(m_luaDirectory / subdirectory);
 	}
 	return count;
 }
 
 // Runs every *.lua of a directory in name order; returns how many there were.
-size_t ScriptEngine::runDirectory(const std::filesystem::path& dir)
+size_t ScriptEngine::runDirectory(const std::filesystem::path& directory)
 {
-	std::error_code ec;
+	std::error_code errorCode;
 	std::vector<std::filesystem::path> files;
-	for (const auto& e : std::filesystem::directory_iterator(dir, ec)) {
-		if (e.is_regular_file() && e.path().extension() == ".lua") {
-			files.push_back(e.path());
+	for (const auto& entry : std::filesystem::directory_iterator(directory, errorCode)) {
+		if (entry.is_regular_file() && entry.path().extension() == ".lua") {
+			files.push_back(entry.path());
 		}
 	}
 	std::sort(files.begin(), files.end());
-	for (const auto& f : files) {
-		runFile(f);
+	for (const auto& file : files) {
+		runFile(file);
 	}
 	return files.size();
 }
 
 void ScriptEngine::runFile(const std::filesystem::path& file)
 {
-	auto r = m_impl->lua.safe_script_file(file.string(), sol::script_pass_on_error, sol::load_mode::text);
-	if (!r.valid()) {
-		sol::error err = r;
+	auto result = m_impl->lua.safe_script_file(file.string(), sol::script_pass_on_error, sol::load_mode::text);
+	if (!result.valid()) {
+		sol::error error = result;
 		++m_errors;
-		log::error("Lua load error {}: {}", file.string(), err.what());
+		log::error("Lua load error {}: {}", file.string(), error.what());
 	}
 }
 
@@ -892,7 +907,7 @@ bool ScriptEngine::reload()
 	log::info("Reloading Lua scripts...");
 	clearHandlers();
 	m_impl.reset();
-	return load(m_luaDir);
+	return load(m_luaDirectory);
 }
 
 bool ScriptEngine::runString(const std::string& code, std::string& error)
@@ -901,10 +916,10 @@ bool ScriptEngine::runString(const std::string& code, std::string& error)
 		error = "scripts not loaded";
 		return false;
 	}
-	auto r = m_impl->lua.safe_script(code, sol::script_pass_on_error, "=console", sol::load_mode::text);
-	if (!r.valid()) {
-		sol::error e = r;
-		error = e.what();
+	auto result = m_impl->lua.safe_script(code, sol::script_pass_on_error, "=console", sol::load_mode::text);
+	if (!result.valid()) {
+		sol::error luaError = result;
+		error = luaError.what();
 		return false;
 	}
 	return true;
@@ -918,9 +933,9 @@ void ScriptEngine::onStartup()
 		return;
 	}
 	const auto events = m_impl->globalEvents; // copy: handlers may register more
-	for (const auto& ev : events) {
-		if (ev.type == "startup") {
-			safeCall(ev.handler, m_errors, "global event " + ev.name);
+	for (const auto& event : events) {
+		if (event.type == "startup") {
+			safeCall(event.handler, m_errors, "global event " + event.name);
 		}
 	}
 }
@@ -931,9 +946,9 @@ void ScriptEngine::onShutdown()
 		return;
 	}
 	const auto events = m_impl->globalEvents;
-	for (const auto& ev : events) {
-		if (ev.type == "shutdown") {
-			safeCall(ev.handler, m_errors, "global event " + ev.name);
+	for (const auto& event : events) {
+		if (event.type == "shutdown") {
+			safeCall(event.handler, m_errors, "global event " + event.name);
 		}
 	}
 }
@@ -945,11 +960,11 @@ void ScriptEngine::onGlobalThink(Clock::time_point now)
 	}
 	std::vector<std::pair<std::string, sol::protected_function>> due;
 	int64_t interval = 0;
-	for (auto& ev : m_impl->globalEvents) {
-		if (ev.type == "think" && now >= ev.nextRun) {
-			ev.nextRun = now + ev.interval;
-			interval = ev.interval.count();
-			due.emplace_back(ev.name, ev.handler);
+	for (auto& event : m_impl->globalEvents) {
+		if (event.type == "think" && now >= event.nextRun) {
+			event.nextRun = now + event.interval;
+			interval = event.interval.count();
+			due.emplace_back(event.name, event.handler);
 		}
 	}
 	for (const auto& [name, handler] : due) {
@@ -965,12 +980,12 @@ bool ScriptEngine::hasCreatureEvent(const std::string& name) const
 }
 
 template <class... Args>
-void ScriptEngine::fireCreatureEvent(Creature& c, const char* type, Args&&... args)
+void ScriptEngine::fireCreatureEvent(Creature& creature, const char* type, Args&&... args)
 {
-	if (!m_impl || c.events.empty()) {
+	if (!m_impl || creature.events.empty()) {
 		return;
 	}
-	const std::vector<std::string> names = c.events; // copy: handlers may (un)register events
+	const std::vector<std::string> names = creature.events; // copy: handlers may (un)register events
 	for (const std::string& name : names) {
 		const auto event = m_impl->creatureEvents.find(name);
 		if (event == m_impl->creatureEvents.end()) {
@@ -978,63 +993,64 @@ void ScriptEngine::fireCreatureEvent(Creature& c, const char* type, Args&&... ar
 		}
 		const auto handler = event->second.find(type);
 		if (handler != event->second.end()) {
-			const sol::protected_function fn = handler->second;
-			safeCall(fn, m_errors, name + " " + type, args...);
+			const sol::protected_function function = handler->second;
+			safeCall(function, m_errors, name + " " + type, args...);
 		}
 	}
 }
 
 // Login and logout events fire for every player.
-void ScriptEngine::onLogin(Player& p)
+void ScriptEngine::onLogin(Player& player)
 {
 	if (!m_impl) {
 		return;
 	}
 	std::vector<std::pair<std::string, sol::protected_function>> handlers;
 	for (const auto& [name, types] : m_impl->creatureEvents) {
-		if (auto it = types.find("login"); it != types.end()) {
-			handlers.emplace_back(name, it->second);
+		if (auto found = types.find("login"); found != types.end()) {
+			handlers.emplace_back(name, found->second);
 		}
 	}
-	for (const auto& [name, fn] : handlers) {
-		safeCall(fn, m_errors, name + " login", LuaCreature{p.id()});
+	for (const auto& [name, function] : handlers) {
+		safeCall(function, m_errors, name + " login", LuaCreature{player.id()});
 	}
 }
 
-void ScriptEngine::onLogout(Player& p)
+void ScriptEngine::onLogout(Player& player)
 {
 	if (!m_impl) {
 		return;
 	}
 	std::vector<std::pair<std::string, sol::protected_function>> handlers;
 	for (const auto& [name, types] : m_impl->creatureEvents) {
-		if (auto it = types.find("logout"); it != types.end()) {
-			handlers.emplace_back(name, it->second);
+		if (auto found = types.find("logout"); found != types.end()) {
+			handlers.emplace_back(name, found->second);
 		}
 	}
-	for (const auto& [name, fn] : handlers) {
-		safeCall(fn, m_errors, name + " logout", LuaCreature{p.id()});
+	for (const auto& [name, function] : handlers) {
+		safeCall(function, m_errors, name + " logout", LuaCreature{player.id()});
 	}
 }
 
-void ScriptEngine::onMove(Player& p, const Position& from, const Position& to)
+void ScriptEngine::onMove(Player& player, const Position& from, const Position& to)
 {
 	if (m_impl) {
-		fireCreatureEvent(p, "move", LuaCreature{p.id()}, posToLua(m_impl->lua, from), posToLua(m_impl->lua, to));
+		fireCreatureEvent(player, "move", LuaCreature{player.id()}, positionToLua(m_impl->lua, from),
+		                  positionToLua(m_impl->lua, to));
 	}
 }
 
-void ScriptEngine::onThink(Creature& c, int intervalMs)
+void ScriptEngine::onThink(Creature& creature, int intervalMilliseconds)
 {
-	fireCreatureEvent(c, "think", LuaCreature{c.id()}, intervalMs);
+	fireCreatureEvent(creature, "think", LuaCreature{creature.id()}, intervalMilliseconds);
 }
 
-int ScriptEngine::onHealthChange(Creature& c, Creature* attacker, int delta)
+int ScriptEngine::onHealthChange(Creature& creature, Creature* attacker, int delta)
 {
-	if (!m_impl || c.events.empty()) {
+	if (!m_impl || creature.events.empty()) {
 		return delta;
 	}
-	const std::vector<std::string> names = c.events;
+	const std::vector<std::string> names = creature.events;
 	for (const std::string& name : names) {
 		const auto event = m_impl->creatureEvents.find(name);
 		if (event == m_impl->creatureEvents.end()) {
@@ -1044,26 +1060,26 @@ int ScriptEngine::onHealthChange(Creature& c, Creature* attacker, int delta)
 		if (handler == event->second.end()) {
 			continue;
 		}
-		const sol::protected_function fn = handler->second;
-		auto r = safeCall(fn, m_errors, name + " healthchange", LuaCreature{c.id()},
-		                  creatureOrNil(m_impl->lua, attacker), delta);
-		if (r.valid() && r.get_type() == sol::type::number) {
-			delta = std::clamp(r.get<int>(), -1000000, 1000000);
+		const sol::protected_function function = handler->second;
+		auto result = safeCall(function, m_errors, name + " healthchange", LuaCreature{creature.id()},
+		                       creatureOrNil(m_impl->lua, attacker), delta);
+		if (result.valid() && result.get_type() == sol::type::number) {
+			delta = std::clamp(result.get<int>(), -1000000, 1000000);
 		}
 	}
 	return delta;
 }
 
-void ScriptEngine::onAdvance(Player& p, int oldLevel, int newLevel)
+void ScriptEngine::onAdvance(Player& player, int oldLevel, int newLevel)
 {
-	fireCreatureEvent(p, "advance", LuaCreature{p.id()}, oldLevel, newLevel);
+	fireCreatureEvent(player, "advance", LuaCreature{player.id()}, oldLevel, newLevel);
 }
 
-void ScriptEngine::onDeath(Creature& c, Creature* killer, uint16_t corpseId, const Position& pos)
+void ScriptEngine::onDeath(Creature& creature, Creature* killer, uint16_t corpseId, const Position& position)
 {
 	if (m_impl) {
-		fireCreatureEvent(c, "death", LuaCreature{c.id()}, creatureOrNil(m_impl->lua, killer), corpseId,
-		                  posToLua(m_impl->lua, pos));
+		fireCreatureEvent(creature, "death", LuaCreature{creature.id()}, creatureOrNil(m_impl->lua, killer), corpseId,
+		                  positionToLua(m_impl->lua, position));
 	}
 }
 
@@ -1074,24 +1090,25 @@ void ScriptEngine::onKill(Creature& killer, Creature& target)
 
 // ------------------------------------------------------------------ event callbacks
 
-bool ScriptEngine::callbackTransition(Player& p, const Transition& t, const Position& from)
+bool ScriptEngine::callbackTransition(Player& player, const Transition& transition, const Position& from)
 {
 	if (!m_impl || !m_impl->callbacks.contains("onTransition")) {
 		return true;
 	}
 	auto& lua = m_impl->lua;
-	const sol::table info = lua.create_table_with("type", transitionTypeName(t.type), "dest", posToLua(lua, t.dest),
-	                                              "from", posToLua(lua, from));
+	const sol::table info =
+	    lua.create_table_with("type", transitionTypeName(transition.type), "destination",
+	                          positionToLua(lua, transition.destination), "from", positionToLua(lua, from));
 	const auto handlers = m_impl->callbacks["onTransition"];
-	for (const auto& fn : handlers) {
-		if (returnedBool(safeCall(fn, m_errors, "onTransition", LuaCreature{p.id()}, info), false)) {
+	for (const auto& function : handlers) {
+		if (returnedBool(safeCall(function, m_errors, "onTransition", LuaCreature{player.id()}, info), false)) {
 			return false;
 		}
 	}
 	return true;
 }
 
-std::string ScriptEngine::callbackLook(Player& p, const Item& item, const std::optional<Position>& pos,
+std::string ScriptEngine::callbackLook(Player& player, const Item& item, const std::optional<Position>& position,
                                        std::string description)
 {
 	if (!m_impl || !m_impl->callbacks.contains("onLook")) {
@@ -1099,17 +1116,18 @@ std::string ScriptEngine::callbackLook(Player& p, const Item& item, const std::o
 	}
 	auto& lua = m_impl->lua;
 	const auto handlers = m_impl->callbacks["onLook"];
-	for (const auto& fn : handlers) {
-		auto r = safeCall(fn, m_errors, "onLook", LuaCreature{p.id()}, itemToLua(lua, m_game, item, pos),
-		                  optionalPosToLua(lua, pos), description);
-		if (r.valid() && r.get_type() == sol::type::string) {
-			description = r.get<std::string>().substr(0, 1024);
+	for (const auto& function : handlers) {
+		auto result =
+		    safeCall(function, m_errors, "onLook", LuaCreature{player.id()}, itemToLua(lua, m_game, item, position),
+		             optionalPositionToLua(lua, position), description);
+		if (result.valid() && result.get_type() == sol::type::string) {
+			description = result.get<std::string>().substr(0, 1024);
 		}
 	}
 	return description;
 }
 
-bool ScriptEngine::callbackMoveItem(Player& p, const Item& item, uint16_t count, const ItemLocation& from,
+bool ScriptEngine::callbackMoveItem(Player& player, const Item& item, uint16_t count, const ItemLocation& from,
                                     const ItemLocation& to)
 {
 	if (!m_impl || !m_impl->callbacks.contains("onMoveItem")) {
@@ -1117,25 +1135,26 @@ bool ScriptEngine::callbackMoveItem(Player& p, const Item& item, uint16_t count,
 	}
 	auto& lua = m_impl->lua;
 	const auto handlers = m_impl->callbacks["onMoveItem"];
-	for (const auto& fn : handlers) {
-		if (returnedBool(safeCall(fn, m_errors, "onMoveItem", LuaCreature{p.id()}, itemToLua(lua, m_game, item), count,
-		                          locationToLua(lua, from), locationToLua(lua, to)),
-		                 false)) {
+	for (const auto& function : handlers) {
+		if (returnedBool(
+		        safeCall(function, m_errors, "onMoveItem", LuaCreature{player.id()}, itemToLua(lua, m_game, item),
+		                 count, locationToLua(lua, from), locationToLua(lua, to)),
+		        false)) {
 			return false;
 		}
 	}
 	return true;
 }
 
-bool ScriptEngine::callbackEquip(Player& p, const Item& item, EquipSlot slot)
+bool ScriptEngine::callbackEquip(Player& player, const Item& item, EquipSlot slot)
 {
 	if (!m_impl || !m_impl->callbacks.contains("onEquip")) {
 		return true;
 	}
 	const auto handlers = m_impl->callbacks["onEquip"];
-	for (const auto& fn : handlers) {
-		if (returnedBool(safeCall(fn, m_errors, "onEquip", LuaCreature{p.id()}, itemToLua(m_impl->lua, m_game, item),
-		                          equipSlotName(slot)),
+	for (const auto& function : handlers) {
+		if (returnedBool(safeCall(function, m_errors, "onEquip", LuaCreature{player.id()},
+		                          itemToLua(m_impl->lua, m_game, item), equipSlotName(slot)),
 		                 false)) {
 			return false;
 		}
@@ -1143,15 +1162,15 @@ bool ScriptEngine::callbackEquip(Player& p, const Item& item, EquipSlot slot)
 	return true;
 }
 
-bool ScriptEngine::callbackDeEquip(Player& p, const Item& item, EquipSlot slot)
+bool ScriptEngine::callbackDeEquip(Player& player, const Item& item, EquipSlot slot)
 {
 	if (!m_impl || !m_impl->callbacks.contains("onDeEquip")) {
 		return true;
 	}
 	const auto handlers = m_impl->callbacks["onDeEquip"];
-	for (const auto& fn : handlers) {
-		if (returnedBool(safeCall(fn, m_errors, "onDeEquip", LuaCreature{p.id()}, itemToLua(m_impl->lua, m_game, item),
-		                          equipSlotName(slot)),
+	for (const auto& function : handlers) {
+		if (returnedBool(safeCall(function, m_errors, "onDeEquip", LuaCreature{player.id()},
+		                          itemToLua(m_impl->lua, m_game, item), equipSlotName(slot)),
 		                 false)) {
 			return false;
 		}
@@ -1165,26 +1184,27 @@ bool ScriptEngine::callbackTargetCombat(Creature& attacker, Creature& target)
 		return true;
 	}
 	const auto handlers = m_impl->callbacks["onTargetCombat"];
-	for (const auto& fn : handlers) {
-		if (returnedBool(safeCall(fn, m_errors, "onTargetCombat", LuaCreature{attacker.id()}, LuaCreature{target.id()}),
-		                 false)) {
+	for (const auto& function : handlers) {
+		if (returnedBool(
+		        safeCall(function, m_errors, "onTargetCombat", LuaCreature{attacker.id()}, LuaCreature{target.id()}),
+		        false)) {
 			return false;
 		}
 	}
 	return true;
 }
 
-uint64_t ScriptEngine::callbackGainExperience(Player& p, Creature* source, uint64_t amount)
+uint64_t ScriptEngine::callbackGainExperience(Player& player, Creature* source, uint64_t amount)
 {
 	if (!m_impl || !m_impl->callbacks.contains("onGainExperience")) {
 		return amount;
 	}
 	const auto handlers = m_impl->callbacks["onGainExperience"];
-	for (const auto& fn : handlers) {
-		auto r = safeCall(fn, m_errors, "onGainExperience", LuaCreature{p.id()}, creatureOrNil(m_impl->lua, source),
-		                  int64_t(amount));
-		if (r.valid() && r.get_type() == sol::type::number) {
-			amount = uint64_t(std::max<int64_t>(0, r.get<int64_t>()));
+	for (const auto& function : handlers) {
+		auto result = safeCall(function, m_errors, "onGainExperience", LuaCreature{player.id()},
+		                       creatureOrNil(m_impl->lua, source), int64_t(amount));
+		if (result.valid() && result.get_type() == sol::type::number) {
+			amount = uint64_t(std::max<int64_t>(0, result.get<int64_t>()));
 		}
 	}
 	return amount;
@@ -1192,23 +1212,24 @@ uint64_t ScriptEngine::callbackGainExperience(Player& p, Creature* source, uint6
 
 // ------------------------------------------------------------------ actions, move events, talk actions
 
-bool ScriptEngine::onUse(Player& p, const Item& item, const std::optional<Position>& pos, const ItemLocation& location)
+bool ScriptEngine::onUse(Player& player, const Item& item, const std::optional<Position>& position,
+                         const ItemLocation& location)
 {
 	if (!m_impl) {
 		return false;
 	}
-	sol::protected_function fn;
-	if (auto it = m_impl->useByActionId.find(item.actionId); item.actionId && it != m_impl->useByActionId.end()) {
-		fn = it->second;
+	sol::protected_function function;
+	if (auto found = m_impl->useByActionId.find(item.actionId); item.actionId && found != m_impl->useByActionId.end()) {
+		function = found->second;
 	} else if (auto byItem = m_impl->useByItemId.find(item.typeId); byItem != m_impl->useByItemId.end()) {
-		fn = byItem->second;
+		function = byItem->second;
 	} else {
 		return false;
 	}
 	auto& lua = m_impl->lua;
-	auto r = safeCall(fn, m_errors, "onUse", LuaCreature{p.id()}, itemToLua(lua, m_game, item, pos, &location),
-	                  optionalPosToLua(lua, pos));
-	return !returnedBool(r, false); // handled unless the script explicitly returns false
+	auto result = safeCall(function, m_errors, "onUse", LuaCreature{player.id()},
+	                       itemToLua(lua, m_game, item, position, &location), optionalPositionToLua(lua, position));
+	return !returnedBool(result, false); // handled unless the script explicitly returns false
 }
 
 bool ScriptEngine::hasStepIn(const Item& item) const
@@ -1217,37 +1238,39 @@ bool ScriptEngine::hasStepIn(const Item& item) const
 	                  m_impl->stepInByItemId.contains(item.typeId));
 }
 
-void ScriptEngine::onStepIn(Creature& c, const Item& item, const Position& pos)
+void ScriptEngine::onStepIn(Creature& creature, const Item& item, const Position& position)
 {
 	if (!m_impl) {
 		return;
 	}
-	sol::protected_function fn;
-	if (auto it = m_impl->stepInByActionId.find(item.actionId); item.actionId && it != m_impl->stepInByActionId.end()) {
-		fn = it->second;
+	sol::protected_function function;
+	if (auto found = m_impl->stepInByActionId.find(item.actionId);
+	    item.actionId && found != m_impl->stepInByActionId.end()) {
+		function = found->second;
 	} else if (auto byItem = m_impl->stepInByItemId.find(item.typeId); byItem != m_impl->stepInByItemId.end()) {
-		fn = byItem->second;
+		function = byItem->second;
 	} else {
 		return;
 	}
-	safeCall(fn, m_errors, "onStepIn", LuaCreature{c.id()}, itemToLua(m_impl->lua, m_game, item, pos),
-	         posToLua(m_impl->lua, pos));
+	safeCall(function, m_errors, "onStepIn", LuaCreature{creature.id()}, itemToLua(m_impl->lua, m_game, item, position),
+	         positionToLua(m_impl->lua, position));
 }
 
 // "!words" or "!words param": the talk action takes the text unless it returns false.
-bool ScriptEngine::onSay(Player& p, const std::string& text)
+bool ScriptEngine::onSay(Player& player, const std::string& text)
 {
 	if (!m_impl) {
 		return false;
 	}
 	const auto actions = m_impl->talkActions;
-	for (const auto& [words, fn] : actions) {
+	for (const auto& [words, function] : actions) {
 		if (text != words &&
 		    !(text.size() > words.size() && text.compare(0, words.size(), words) == 0 && text[words.size()] == ' ')) {
 			continue;
 		}
-		const std::string param = text.size() > words.size() ? text.substr(words.size() + 1) : std::string();
-		return !returnedBool(safeCall(fn, m_errors, "talk action " + words, LuaCreature{p.id()}, words, param), false);
+		const std::string parameter = text.size() > words.size() ? text.substr(words.size() + 1) : std::string();
+		return !returnedBool(
+		    safeCall(function, m_errors, "talk action " + words, LuaCreature{player.id()}, words, parameter), false);
 	}
 	return false;
 }
@@ -1259,25 +1282,25 @@ void ScriptEngine::onNpcThink(Npc& npc)
 	if (!m_impl) {
 		return;
 	}
-	const auto it = m_impl->npcs.find(npc.id());
-	if (it == m_impl->npcs.end() || !it->second.think.valid()) {
+	const auto found = m_impl->npcs.find(npc.id());
+	if (found == m_impl->npcs.end() || !found->second.think.valid()) {
 		return;
 	}
-	const auto fn = it->second.think;
-	safeCall(fn, m_errors, "npc onThink", LuaCreature{npc.id()});
+	const auto function = found->second.think;
+	safeCall(function, m_errors, "npc onThink", LuaCreature{npc.id()});
 }
 
-void ScriptEngine::onNpcHear(Npc& npc, Player& p, const std::string& text)
+void ScriptEngine::onNpcHear(Npc& npc, Player& player, const std::string& text)
 {
 	if (!m_impl) {
 		return;
 	}
-	const auto it = m_impl->npcs.find(npc.id());
-	if (it == m_impl->npcs.end() || !it->second.hear.valid()) {
+	const auto found = m_impl->npcs.find(npc.id());
+	if (found == m_impl->npcs.end() || !found->second.hear.valid()) {
 		return;
 	}
-	const auto fn = it->second.hear;
-	safeCall(fn, m_errors, "npc onHear", LuaCreature{npc.id()}, LuaCreature{p.id()}, text);
+	const auto function = found->second.hear;
+	safeCall(function, m_errors, "npc onHear", LuaCreature{npc.id()}, LuaCreature{player.id()}, text);
 }
 
 void ScriptEngine::onNpcRemoved(uint32_t npcId)

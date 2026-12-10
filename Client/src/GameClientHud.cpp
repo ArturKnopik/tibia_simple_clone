@@ -20,21 +20,21 @@ uint8_t alphaFor(int opacityPercent, uint8_t base)
 
 } // namespace
 
-void GameClient::drawText(const std::string& s, sf::Vector2f pos, unsigned size, sf::Color color, bool centered)
+void GameClient::drawText(const std::string& text, sf::Vector2f position, unsigned size, sf::Color color, bool centered)
 {
 	if (!m_hasFont) {
 		return;
 	}
-	sf::Text t(m_font, s, size);
-	t.setFillColor(color);
-	t.setOutlineColor(sf::Color::Black);
-	t.setOutlineThickness(1.5f);
+	sf::Text drawable(m_font, text, size);
+	drawable.setFillColor(color);
+	drawable.setOutlineColor(sf::Color::Black);
+	drawable.setOutlineThickness(1.5f);
 	if (centered) {
-		const auto bounds = t.getLocalBounds();
-		pos.x -= bounds.size.x / 2.f + bounds.position.x;
+		const auto bounds = drawable.getLocalBounds();
+		position.x -= bounds.size.x / 2.f + bounds.position.x;
 	}
-	t.setPosition({std::round(pos.x), std::round(pos.y)});
-	m_window.draw(t);
+	drawable.setPosition({std::round(position.x), std::round(position.y)});
+	m_window.draw(drawable);
 }
 
 // ------------------------------------------------------------------ building
@@ -62,17 +62,17 @@ void GameClient::connectHud()
 	m_hud->chat().onSend = [this](const std::string& text) { sendChat(text); };
 	m_hud->chat().setPinned(m_settings.chatPinned);
 	m_hud->chat().onPinChanged = [this](bool pinned) {
-		ClientSettings s = m_settings;
-		s.chatPinned = pinned;
-		setSettings(s);
+		ClientSettings settings = m_settings;
+		settings.chatPinned = pinned;
+		setSettings(settings);
 		saveClientSettings();
 	};
 	m_hud->menu().onInventory = [this] { m_hud->inventory().toggle(); };
 	m_hud->menu().onSettings = [this] { toggleSettings(); };
 	m_hud->menu().onLogout = [this] { logout(); };
 	ui::SettingsWindow& settings = m_hud->settings();
-	settings.onSettingsChanged = [this](const ClientSettings& s) { setSettings(s); };
-	settings.onDebugChanged = [this](const DebugOptions& d) { setDebugOptions(d); };
+	settings.onSettingsChanged = [this](const ClientSettings& changed) { setSettings(changed); };
+	settings.onDebugChanged = [this](const DebugOptions& debugOptions) { setDebugOptions(debugOptions); };
 	settings.onClose = [this] { saveClientSettings(); };
 	connectInventory();
 }
@@ -158,11 +158,11 @@ std::string GameClient::infoText() const
 	if (!debugMode()) {
 		return m_world->mapName + fps;
 	}
-	const Position c = m_world->center;
-	const size_t kb = m_network ? m_network->bytesReceived() / 1024 : 0;
+	const Position worldCenter = m_world->center;
+	const size_t kilobytes = m_network ? m_network->bytesReceived() / 1024 : 0;
 	return std::format("{}  {}  pos {},{},{}   zoom x{:.2f}{}   tiles {}  slices {}  rx {} KB", m_world->mapName,
-	                   m_characterName, c.x, c.y, c.z, m_viewZoom, fps, m_world->tiles().size(),
-	                   m_world->slicesReceived, kb);
+	                   m_characterName, worldCenter.x, worldCenter.y, worldCenter.z, m_viewZoom, fps,
+	                   m_world->tiles().size(), m_world->slicesReceived, kilobytes);
 }
 
 std::string GameClient::helpText() const
@@ -270,19 +270,19 @@ void GameClient::drawStackInspector()
 {
 	m_window.setView(sf::View(sf::FloatRect({0.f, 0.f}, sf::Vector2f(m_window.getSize()))));
 	const sf::Vector2i mouse = sf::Mouse::getPosition(m_window);
-	const sf::Vector2f wp = m_window.mapPixelToCoords(mouse, m_worldView);
-	if (!inGameFrame(mouse) || wp.x < 0 || wp.y < 0) {
+	const sf::Vector2f worldPoint = m_window.mapPixelToCoords(mouse, m_worldView);
+	if (!inGameFrame(mouse) || worldPoint.x < 0 || worldPoint.y < 0) {
 		return;
 	}
-	const Position p = tileAt(sf::Mouse::getPosition(m_window));
+	const Position position = tileAt(sf::Mouse::getPosition(m_window));
 	const float x = float(m_window.getSize().x) - 330.f;
 	float y = 130.f * m_settings.hudScale;
-	drawText(std::format("Tile {},{},{}  (render order bottom -> top)", p.x, p.y, p.z), {x, y}, 14,
+	drawText(std::format("Tile {},{},{}  (render order bottom -> top)", position.x, position.y, position.z), {x, y}, 14,
 	         sf::Color(255, 220, 150));
 	y += 18.f;
-	if (const NetTile* t = m_world->tile(p)) {
-		for (size_t i = 0; i < t->items.size(); ++i) {
-			const NetItem& item = t->items[i];
+	if (const NetTile* tile = m_world->tile(position)) {
+		for (size_t i = 0; i < tile->items.size(); ++i) {
+			const NetItem& item = tile->items[i];
 			const ItemType* type = m_types.get(item.id);
 			drawText(std::format("{}. [{}] {} #{}{}", i, type ? itemKindName(type->kind) : "?", type ? type->name : "?",
 			                     item.id, (item.flags & NET_ITEM_TRANSITION) ? " (transition)" : ""),
@@ -290,9 +290,9 @@ void GameClient::drawStackInspector()
 			y += 16.f;
 		}
 	}
-	for (auto& [id, c] : m_world->creatures()) {
-		if (c.pos == p) {
-			drawText("creature: " + c.info.name, {x, y}, 13, sf::Color(150, 220, 255));
+	for (auto& [id, creature] : m_world->creatures()) {
+		if (creature.position == position) {
+			drawText("creature: " + creature.info.name, {x, y}, 13, sf::Color(150, 220, 255));
 			y += 16.f;
 		}
 	}

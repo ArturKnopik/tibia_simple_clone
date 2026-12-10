@@ -12,21 +12,21 @@ namespace {
 
 ItemTypes loadTypes()
 {
-	ItemTypes t;
-	std::string err;
-	EXPECT_TRUE(t.load(findDataRoot() / "Data" / "items.json", err)) << err;
-	return t;
+	ItemTypes types;
+	std::string error;
+	EXPECT_TRUE(types.load(findDataRoot() / "Data" / "items.json", error)) << error;
+	return types;
 }
 
-std::vector<uint16_t> ids(const Map& m, Position p)
+std::vector<uint16_t> ids(const Map& map, Position position)
 {
-	std::vector<uint16_t> v;
-	if (const Tile* t = m.getTile(p)) {
-		for (auto& i : t->items()) {
-			v.push_back(i.typeId);
+	std::vector<uint16_t> result;
+	if (const Tile* tile = map.getTile(position)) {
+		for (auto& item : tile->items()) {
+			result.push_back(item.typeId);
 		}
 	}
-	return v;
+	return result;
 }
 
 } // namespace
@@ -34,107 +34,107 @@ std::vector<uint16_t> ids(const Map& m, Position p)
 TEST(Editor, PaintUndoRedoAsOneStroke)
 {
 	auto types = loadTypes();
-	EditorDocument doc(types);
-	doc.newMap("m", "M", 20, 20, 1);
-	doc.begin("paint");
+	EditorDocument document(types);
+	document.newMap("m", "M", 20, 20, 1);
+	document.begin("paint");
 	for (uint16_t x = 2; x < 6; ++x) {
-		doc.placeItem({x, 3, 7}, Item(22)); // trees
+		document.placeItem({x, 3, 7}, Item(22)); // trees
 	}
-	doc.placeItem({2, 3, 7}, Item(22)); // duplicate ignored
-	doc.end();
-	EXPECT_EQ(ids(doc.map, {2, 3, 7}), (std::vector<uint16_t>{1, 22}));
-	ASSERT_TRUE(doc.undo());
+	document.placeItem({2, 3, 7}, Item(22)); // duplicate ignored
+	document.end();
+	EXPECT_EQ(ids(document.map, {2, 3, 7}), (std::vector<uint16_t>{1, 22}));
+	ASSERT_TRUE(document.undo());
 	for (uint16_t x = 2; x < 6; ++x) {
-		EXPECT_EQ(ids(doc.map, {x, 3, 7}), (std::vector<uint16_t>{1}));
+		EXPECT_EQ(ids(document.map, {x, 3, 7}), (std::vector<uint16_t>{1}));
 	}
-	ASSERT_TRUE(doc.redo());
-	EXPECT_EQ(ids(doc.map, {5, 3, 7}), (std::vector<uint16_t>{1, 22}));
-	EXPECT_FALSE(doc.redo());
+	ASSERT_TRUE(document.redo());
+	EXPECT_EQ(ids(document.map, {5, 3, 7}), (std::vector<uint16_t>{1, 22}));
+	EXPECT_FALSE(document.redo());
 }
 
 TEST(Editor, StackEditingKeepsLayerOrder)
 {
 	auto types = loadTypes();
-	EditorDocument doc(types);
-	doc.newMap("m", "M", 10, 10, 0);
-	const Position p{1, 1, 7};
-	doc.placeItem(p, Item(80)); // top
-	doc.placeItem(p, Item(60)); // common
-	doc.placeItem(p, Item(1));  // ground
-	doc.placeItem(p, Item(62)); // common
-	EXPECT_EQ(ids(doc.map, p), (std::vector<uint16_t>{1, 60, 62, 80}));
-	EXPECT_TRUE(doc.shiftItem(p, 1, 1));
-	EXPECT_EQ(ids(doc.map, p), (std::vector<uint16_t>{1, 62, 60, 80}));
-	EXPECT_FALSE(doc.shiftItem(p, 2, 1)); // cannot move a common item above the top layer
-	doc.placeItem(p, Item(4));            // ground replaced
-	EXPECT_EQ(ids(doc.map, p).front(), 4);
-	EXPECT_TRUE(doc.removeItemAt(p, 3));
-	doc.undo();
-	EXPECT_EQ(ids(doc.map, p), (std::vector<uint16_t>{4, 62, 60, 80}));
+	EditorDocument document(types);
+	document.newMap("m", "M", 10, 10, 0);
+	const Position position{1, 1, 7};
+	document.placeItem(position, Item(80)); // top
+	document.placeItem(position, Item(60)); // common
+	document.placeItem(position, Item(1));  // ground
+	document.placeItem(position, Item(62)); // common
+	EXPECT_EQ(ids(document.map, position), (std::vector<uint16_t>{1, 60, 62, 80}));
+	EXPECT_TRUE(document.shiftItem(position, 1, 1));
+	EXPECT_EQ(ids(document.map, position), (std::vector<uint16_t>{1, 62, 60, 80}));
+	EXPECT_FALSE(document.shiftItem(position, 2, 1)); // cannot move a common item above the top layer
+	document.placeItem(position, Item(4));            // ground replaced
+	EXPECT_EQ(ids(document.map, position).front(), 4);
+	EXPECT_TRUE(document.removeItemAt(position, 3));
+	document.undo();
+	EXPECT_EQ(ids(document.map, position), (std::vector<uint16_t>{4, 62, 60, 80}));
 }
 
 TEST(Editor, CopyPasteAndResize)
 {
 	auto types = loadTypes();
-	EditorDocument doc(types);
-	doc.newMap("m", "M", 30, 30, 1);
-	doc.placeItem({2, 2, 7}, Item(20));
-	doc.placeItem({3, 3, 7}, Item(61));
-	doc.copy(2, 2, 3, 3, 7);
-	doc.paste({10, 10, 7});
-	EXPECT_EQ(ids(doc.map, {10, 10, 7}), (std::vector<uint16_t>{1, 20}));
-	EXPECT_EQ(ids(doc.map, {11, 11, 7}), (std::vector<uint16_t>{1, 61}));
-	doc.undo();
-	EXPECT_EQ(ids(doc.map, {10, 10, 7}), (std::vector<uint16_t>{1}));
+	EditorDocument document(types);
+	document.newMap("m", "M", 30, 30, 1);
+	document.placeItem({2, 2, 7}, Item(20));
+	document.placeItem({3, 3, 7}, Item(61));
+	document.copy(2, 2, 3, 3, 7);
+	document.paste({10, 10, 7});
+	EXPECT_EQ(ids(document.map, {10, 10, 7}), (std::vector<uint16_t>{1, 20}));
+	EXPECT_EQ(ids(document.map, {11, 11, 7}), (std::vector<uint16_t>{1, 61}));
+	document.undo();
+	EXPECT_EQ(ids(document.map, {10, 10, 7}), (std::vector<uint16_t>{1}));
 }
 
 TEST(Editor, ValidateFindsBrokenTransitions)
 {
 	auto types = loadTypes();
-	EditorDocument doc(types);
-	doc.newMap("m", "M", 10, 10, 1);
-	Item tp(29);
-	tp.transition = Transition{TransitionType::Teleport, {9, 9, 6}}; // floor 6 has no tiles
-	doc.placeItem({1, 1, 7}, tp);
-	auto problems = doc.validate();
+	EditorDocument document(types);
+	document.newMap("m", "M", 10, 10, 1);
+	Item teleport(29);
+	teleport.transition = Transition{TransitionType::Teleport, {9, 9, 6}}; // floor 6 has no tiles
+	document.placeItem({1, 1, 7}, teleport);
+	auto problems = document.validate();
 	ASSERT_EQ(problems.size(), 1u);
 	EXPECT_NE(problems[0].find("not walkable"), std::string::npos);
-	tp.transition->dest = {5, 5, 7};
-	ASSERT_TRUE(doc.replaceItem({1, 1, 7}, 1, tp));
-	EXPECT_TRUE(doc.validate().empty());
+	teleport.transition->destination = {5, 5, 7};
+	ASSERT_TRUE(document.replaceItem({1, 1, 7}, 1, teleport));
+	EXPECT_TRUE(document.validate().empty());
 }
 
 TEST(Editor, SavedMapMatchesOriginalAndLoadsInServer)
 {
 	auto types = loadTypes();
 	const auto root = findDataRoot();
-	EditorDocument doc(types);
-	std::string err;
-	ASSERT_TRUE(doc.load(root / "Maps" / "world.json", err)) << err;
-	EXPECT_TRUE(doc.validate().empty());
-	const auto tmp = std::filesystem::temp_directory_path() / "g2d_editor_world.json";
-	ASSERT_TRUE(doc.save(tmp, err)) << err;
+	EditorDocument document(types);
+	std::string error;
+	ASSERT_TRUE(document.load(root / "Maps" / "world.json", error)) << error;
+	EXPECT_TRUE(document.validate().empty());
+	const auto temporaryFile = std::filesystem::temp_directory_path() / "g2d_editor_world.json";
+	ASSERT_TRUE(document.save(temporaryFile, error)) << error;
 	Map original, resaved;
-	ASSERT_TRUE(loadMap(root / "Maps" / "world.json", original, types, err));
-	ASSERT_TRUE(loadMap(tmp, resaved, types, err)) << err;
+	ASSERT_TRUE(loadMap(root / "Maps" / "world.json", original, types, error));
+	ASSERT_TRUE(loadMap(temporaryFile, resaved, types, error)) << error;
 	original.loadAllChunks();
 	resaved.loadAllChunks();
 	EXPECT_EQ(original.tileCount(), resaved.tileCount());
-	original.forEachTile([&](const Tile& t) {
-		const Tile* r = resaved.getTile(t.position());
-		ASSERT_NE(r, nullptr);
-		EXPECT_TRUE(t.sameContent(*r)) << t.position().str();
+	original.forEachTile([&](const Tile& originalTile) {
+		const Tile* resavedTile = resaved.getTile(originalTile.position());
+		ASSERT_NE(resavedTile, nullptr);
+		EXPECT_TRUE(originalTile.sameContent(*resavedTile)) << originalTile.position().str();
 	});
 
 	// the re-saved world runs in the server
 	{
 		boost::asio::io_context io;
-		ServerConfig cfg;
-		cfg.root = root;
-		cfg.map = tmp.string();
-		cfg.playersDir = (std::filesystem::temp_directory_path() / "g2d_editor_players").string();
-		Game game(io, cfg);
-		ASSERT_TRUE(game.init(err)) << err;
+		ServerConfig config;
+		config.root = root;
+		config.map = temporaryFile.string();
+		config.playersDirectory = (std::filesystem::temp_directory_path() / "g2d_editor_players").string();
+		Game game(io, config);
+		ASSERT_TRUE(game.init(error)) << error;
 		EXPECT_EQ(game.map().tileCount(), original.tileCount());
 	}
 
@@ -145,20 +145,20 @@ TEST(Editor, SavedMapMatchesOriginalAndLoadsInServer)
 	portal.transition = Transition{TransitionType::Teleport, {4, 4, 7}};
 	fresh.placeItem({8, 8, 7}, portal);
 	const auto arena = std::filesystem::temp_directory_path() / "g2d_editor_arena.json";
-	ASSERT_TRUE(fresh.save(arena, err)) << err;
+	ASSERT_TRUE(fresh.save(arena, error)) << error;
 
 	boost::asio::io_context io;
-	ServerConfig cfg;
-	cfg.root = root;
-	cfg.map = arena.string();
-	cfg.playersDir = (std::filesystem::temp_directory_path() / "g2d_editor_players").string();
-	Game game(io, cfg);
-	ASSERT_TRUE(game.init(err)) << err;
+	ServerConfig config;
+	config.root = root;
+	config.map = arena.string();
+	config.playersDirectory = (std::filesystem::temp_directory_path() / "g2d_editor_players").string();
+	Game game(io, config);
+	ASSERT_TRUE(game.init(error)) << error;
 	EXPECT_EQ(game.map().id, "arena");
-	const Tile* t = game.map().getTile({8, 8, 7});
-	ASSERT_NE(t, nullptr);
-	ASSERT_NE(t->transitionItem(), nullptr);
-	EXPECT_EQ(t->transitionItem()->transition->dest, (Position{4, 4, 7}));
-	std::filesystem::remove(tmp);
+	const Tile* tile = game.map().getTile({8, 8, 7});
+	ASSERT_NE(tile, nullptr);
+	ASSERT_NE(tile->transitionItem(), nullptr);
+	EXPECT_EQ(tile->transitionItem()->transition->destination, (Position{4, 4, 7}));
+	std::filesystem::remove(temporaryFile);
 	std::filesystem::remove(arena);
 }

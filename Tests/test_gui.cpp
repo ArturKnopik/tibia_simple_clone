@@ -9,33 +9,33 @@ using namespace g2d::gui;
 
 namespace {
 
-sf::Event press(float x, float y, sf::Mouse::Button b = sf::Mouse::Button::Left)
+sf::Event press(float x, float y, sf::Mouse::Button button = sf::Mouse::Button::Left)
 {
-	return sf::Event::MouseButtonPressed{b, {int(x), int(y)}};
+	return sf::Event::MouseButtonPressed{button, {int(x), int(y)}};
 }
 
-sf::Event release(float x, float y, sf::Mouse::Button b = sf::Mouse::Button::Left)
+sf::Event release(float x, float y, sf::Mouse::Button button = sf::Mouse::Button::Left)
 {
-	return sf::Event::MouseButtonReleased{b, {int(x), int(y)}};
+	return sf::Event::MouseButtonReleased{button, {int(x), int(y)}};
 }
 
 sf::Event move(float x, float y) { return sf::Event::MouseMoved{{int(x), int(y)}}; }
 
 sf::Event key(sf::Keyboard::Key code, bool shift = false, bool control = false)
 {
-	sf::Event::KeyPressed k{};
-	k.code = code;
-	k.shift = shift;
-	k.control = control;
-	return k;
+	sf::Event::KeyPressed keyPress{};
+	keyPress.code = code;
+	keyPress.shift = shift;
+	keyPress.control = control;
+	return keyPress;
 }
 
-sf::Event text(char32_t c) { return sf::Event::TextEntered{c}; }
+sf::Event text(char32_t character) { return sf::Event::TextEntered{character}; }
 
-void type(Gui& gui, const std::string& s)
+void type(Gui& gui, const std::string& typed)
 {
-	for (char c : s) {
-		gui.handleEvent(text(char32_t(c)));
+	for (char character : typed) {
+		gui.handleEvent(text(char32_t(character)));
 	}
 }
 
@@ -51,17 +51,17 @@ struct GuiFixture : ::testing::Test
 TEST_F(GuiFixture, ButtonClicksOnlyWhenReleasedInside)
 {
 	int clicks = 0;
-	auto& b = gui.root().add<Button>("OK", [&] { ++clicks; });
-	b.setPosition({10.f, 10.f});
-	b.setSize({100.f, 30.f});
+	auto& button = gui.root().add<Button>("OK", [&] { ++clicks; });
+	button.setPosition({10.f, 10.f});
+	button.setSize({100.f, 30.f});
 	EXPECT_TRUE(gui.handleEvent(press(20, 20)));
-	EXPECT_TRUE(b.isPressed());
+	EXPECT_TRUE(button.isPressed());
 	EXPECT_TRUE(gui.handleEvent(release(25, 25)));
 	EXPECT_EQ(clicks, 1);
 	gui.handleEvent(press(20, 20));
 	gui.handleEvent(release(300, 300)); // dragged away: no click
 	EXPECT_EQ(clicks, 1);
-	b.setEnabled(false);
+	button.setEnabled(false);
 	gui.handleEvent(press(20, 20));
 	gui.handleEvent(release(20, 20));
 	EXPECT_EQ(clicks, 1);
@@ -110,30 +110,30 @@ TEST_F(GuiFixture, TextBoxSubmitEscapeAndPassword)
 	auto& box = gui.root().add<TextBox>();
 	box.setPassword(true);
 	std::string submitted;
-	box.onSubmit = [&](TextBox& b) { submitted = b.text(); };
+	box.onSubmit = [&](TextBox& textBox) { submitted = textBox.text(); };
 	box.focus();
 	type(gui, "secret");
 	EXPECT_EQ(box.displayText(), "******");
 	gui.handleEvent(key(sf::Keyboard::Key::Enter));
 	EXPECT_EQ(submitted, "secret");
 	EXPECT_FALSE(gui.handleEvent(key(sf::Keyboard::Key::Escape))); // no handler: the app gets Escape
-	box.onEscape = [&](TextBox& b) { b.clear(); };
+	box.onEscape = [&](TextBox& textBox) { textBox.clear(); };
 	EXPECT_TRUE(gui.handleEvent(key(sf::Keyboard::Key::Escape)));
 	EXPECT_TRUE(box.text().empty());
 }
 
 TEST_F(GuiFixture, TabCyclesFocusAndHiddenWidgetsLoseIt)
 {
-	auto& a = gui.root().add<TextBox>();
-	auto& b = gui.root().add<TextBox>();
-	a.focus();
+	auto& firstBox = gui.root().add<TextBox>();
+	auto& secondBox = gui.root().add<TextBox>();
+	firstBox.focus();
 	gui.handleEvent(key(sf::Keyboard::Key::Tab));
-	EXPECT_TRUE(b.hasFocus());
+	EXPECT_TRUE(secondBox.hasFocus());
 	gui.handleEvent(key(sf::Keyboard::Key::Tab));
-	EXPECT_TRUE(a.hasFocus());
+	EXPECT_TRUE(firstBox.hasFocus());
 	gui.handleEvent(key(sf::Keyboard::Key::Tab, true));
-	EXPECT_TRUE(b.hasFocus());
-	b.setVisible(false);
+	EXPECT_TRUE(secondBox.hasFocus());
+	secondBox.setVisible(false);
 	gui.update(0.1f);
 	EXPECT_EQ(gui.focused(), nullptr);
 }
@@ -152,18 +152,18 @@ TEST_F(GuiFixture, ClickFocusesTextBoxAndClickOutsideClearsFocus)
 
 TEST_F(GuiFixture, AnchorsAndFillParent)
 {
-	auto& w = gui.root().add<Widget>();
-	w.setSize({100.f, 50.f});
-	w.setAnchor(Anchor::BottomRight, {-10.f, -10.f});
-	auto& c = gui.root().add<Widget>();
-	c.setSize({200.f, 100.f});
-	c.setAnchor(Anchor::Center);
-	auto& f = gui.root().add<Widget>();
-	f.setFillParent(true);
+	auto& widget = gui.root().add<Widget>();
+	widget.setSize({100.f, 50.f});
+	widget.setAnchor(Anchor::BottomRight, {-10.f, -10.f});
+	auto& child = gui.root().add<Widget>();
+	child.setSize({200.f, 100.f});
+	child.setAnchor(Anchor::Center);
+	auto& focusable = gui.root().add<Widget>();
+	focusable.setFillParent(true);
 	layout();
-	EXPECT_EQ(w.position(), sf::Vector2f(690.f, 540.f));
-	EXPECT_EQ(c.position(), sf::Vector2f(300.f, 250.f));
-	EXPECT_EQ(f.size(), sf::Vector2f(800.f, 600.f));
+	EXPECT_EQ(widget.position(), sf::Vector2f(690.f, 540.f));
+	EXPECT_EQ(child.position(), sf::Vector2f(300.f, 250.f));
+	EXPECT_EQ(focusable.size(), sf::Vector2f(800.f, 600.f));
 }
 
 TEST_F(GuiFixture, WindowDragsByTitleAndComesToFront)
@@ -192,15 +192,15 @@ TEST_F(GuiFixture, WindowDragsByTitleAndComesToFront)
 TEST_F(GuiFixture, ClosableWindowHides)
 {
 	bool closed = false;
-	auto& w = gui.root().add<Window>("w", true);
-	w.setPosition({0.f, 0.f});
-	w.setSize({200.f, 100.f});
-	w.onClose = [&] { closed = true; };
+	auto& window = gui.root().add<Window>("w", true);
+	window.setPosition({0.f, 0.f});
+	window.setSize({200.f, 100.f});
+	window.onClose = [&] { closed = true; };
 	layout();
 	gui.handleEvent(press(190, 8));
 	gui.handleEvent(release(190, 8));
 	EXPECT_TRUE(closed);
-	EXPECT_FALSE(w.isVisible());
+	EXPECT_FALSE(window.isVisible());
 }
 
 TEST_F(GuiFixture, RemovingFocusedWidgetIsSafe)
@@ -250,11 +250,11 @@ TEST_F(GuiFixture, CheckBoxTogglesOnClick)
 TEST_F(GuiFixture, SliderSnapsClampsAndReportsChanges)
 {
 	std::vector<float> values;
-	auto& s = gui.root().add<Slider>(0.f, 10.f, 1.f, 3.3f);
-	EXPECT_FLOAT_EQ(s.value(), 3.f);
-	s.setPosition({0.f, 0.f});
-	s.setSize({100.f + Slider::VALUE_WIDTH, 20.f});
-	s.onChange = [&](float v) { values.push_back(v); };
+	auto& slider = gui.root().add<Slider>(0.f, 10.f, 1.f, 3.3f);
+	EXPECT_FLOAT_EQ(slider.value(), 3.f);
+	slider.setPosition({0.f, 0.f});
+	slider.setSize({100.f + Slider::VALUE_WIDTH, 20.f});
+	slider.onChange = [&](float value) { values.push_back(value); };
 	gui.handleEvent(press(0, 10));  // left end
 	gui.handleEvent(move(500, 10)); // dragged far right: clamped
 	gui.handleEvent(release(500, 10));
@@ -262,25 +262,25 @@ TEST_F(GuiFixture, SliderSnapsClampsAndReportsChanges)
 	EXPECT_FLOAT_EQ(values[0], 0.f);
 	EXPECT_FLOAT_EQ(values[1], 10.f);
 	gui.handleEvent(sf::Event::MouseWheelScrolled{sf::Mouse::Wheel::Vertical, -1.f, {10, 10}});
-	EXPECT_FLOAT_EQ(s.value(), 9.f);
+	EXPECT_FLOAT_EQ(slider.value(), 9.f);
 }
 
 TEST_F(GuiFixture, ColumnStacksVisibleChildren)
 {
-	auto& col = gui.root().add<Column>(5.f, 2.f);
-	col.setSize({200.f, 0.f});
-	auto& a = col.add<Widget>();
-	a.setSize({0.f, 20.f});
-	auto& hidden = col.add<Widget>();
+	auto& column = gui.root().add<Column>(5.f, 2.f);
+	column.setSize({200.f, 0.f});
+	auto& first = column.add<Widget>();
+	first.setSize({0.f, 20.f});
+	auto& hidden = column.add<Widget>();
 	hidden.setSize({0.f, 50.f});
 	hidden.setVisible(false);
-	auto& b = col.add<Widget>();
-	b.setSize({0.f, 30.f});
+	auto& second = column.add<Widget>();
+	second.setSize({0.f, 30.f});
 	layout();
-	EXPECT_EQ(a.position(), sf::Vector2f(2.f, 2.f));
-	EXPECT_EQ(b.position(), sf::Vector2f(2.f, 27.f));
-	EXPECT_EQ(b.size().x, 196.f);
-	EXPECT_EQ(col.size().y, 2.f + 20.f + 5.f + 30.f + 2.f);
+	EXPECT_EQ(first.position(), sf::Vector2f(2.f, 2.f));
+	EXPECT_EQ(second.position(), sf::Vector2f(2.f, 27.f));
+	EXPECT_EQ(second.size().x, 196.f);
+	EXPECT_EQ(column.size().y, 2.f + 20.f + 5.f + 30.f + 2.f);
 }
 
 TEST_F(GuiFixture, ScaleMapsPixelsToGuiUnits)
@@ -288,9 +288,9 @@ TEST_F(GuiFixture, ScaleMapsPixelsToGuiUnits)
 	gui.setScale(2.f);
 	EXPECT_EQ(gui.viewSize(), sf::Vector2f(400.f, 300.f));
 	int clicks = 0;
-	auto& b = gui.root().add<Button>("OK", [&] { ++clicks; });
-	b.setPosition({100.f, 100.f});
-	b.setSize({50.f, 20.f});
+	auto& button = gui.root().add<Button>("OK", [&] { ++clicks; });
+	button.setPosition({100.f, 100.f});
+	button.setSize({50.f, 20.f});
 	gui.handleEvent(press(110, 110)); // 55,55 in GUI units: outside
 	gui.handleEvent(release(110, 110));
 	gui.handleEvent(press(220, 220)); // 110,110: inside
@@ -324,10 +324,10 @@ private:
 TEST_F(GuiFixture, FactoryBuildsLayoutWithCustomWidget)
 {
 	WidgetFactory factory;
-	factory.registerType("ClickCounter", [](const WidgetFactory::json& s) {
-		return std::make_unique<ClickCounter>(s.value("step", 1));
+	factory.registerType("ClickCounter", [](const WidgetFactory::json& specification) {
+		return std::make_unique<ClickCounter>(specification.value("step", 1));
 	});
-	const auto spec = WidgetFactory::json::parse(R"({
+	const auto specification = WidgetFactory::json::parse(R"({
         "type": "Window", "id": "win", "title": "Demo", "size": [300, 200], "anchor": "Center",
         "children": [
             {"type": "Button", "id": "ok", "text": "OK", "position": [10, 30], "size": [80, 24]},
@@ -337,12 +337,12 @@ TEST_F(GuiFixture, FactoryBuildsLayoutWithCustomWidget)
                 {"type": "LabeledSlider", "id": "volume", "text": "Volume", "min": 0, "max": 100, "step": 10, "value": 50}
             ]}
         ]})");
-	factory.build(gui.root(), spec);
+	factory.build(gui.root(), specification);
 	layout();
-	auto* win = gui.root().findAs<Window>("win");
-	ASSERT_NE(win, nullptr);
-	EXPECT_EQ(win->title(), "Demo");
-	EXPECT_EQ(win->position(), sf::Vector2f(250.f, 200.f));
+	auto* window = gui.root().findAs<Window>("win");
+	ASSERT_NE(window, nullptr);
+	EXPECT_EQ(window->title(), "Demo");
+	EXPECT_EQ(window->position(), sf::Vector2f(250.f, 200.f));
 	int clicks = 0;
 	gui.root().findAs<Button>("ok")->onClick = [&] { ++clicks; };
 	gui.handleEvent(press(270, 240));

@@ -36,15 +36,15 @@ end
 
 function MonsterType(name)
     return {
-        register = function(self, def)
-            def.name = name
-            Engine.registerMonsterType(def)
+        register = function(self, definition)
+            definition.name = name
+            Engine.registerMonsterType(definition)
         end
     }
 end
 
-function Spawn(def)
-    Engine.registerSpawn(def)
+function Spawn(definition)
+    Engine.registerSpawn(definition)
 end
 
 -- ------------------------------------------------------------------ events
@@ -55,8 +55,8 @@ local CREATURE_EVENT_HANDLERS = {
 }
 
 function CreatureEvent(name)
-    local ev = {name = name}
-    function ev:register()
+    local event = {name = name}
+    function event:register()
         local any = false
         for handler, eventType in pairs(CREATURE_EVENT_HANDLERS) do
             if type(self[handler]) == "function" then
@@ -66,43 +66,43 @@ function CreatureEvent(name)
         end
         assert(any, "CreatureEvent '" .. self.name .. "' has no handler")
     end
-    return ev
+    return event
 end
 
 function GlobalEvent(name)
-    local ev = {name = name, intervalMs = 1000}
-    function ev:interval(ms) self.intervalMs = ms end
-    function ev:register()
+    local event = {name = name, intervalMilliseconds = 1000}
+    function event:interval(milliseconds) self.intervalMilliseconds = milliseconds end
+    function event:register()
         if self.onStartup then Engine.registerGlobalEvent(self.name, "startup", self.onStartup) end
         if self.onShutdown then Engine.registerGlobalEvent(self.name, "shutdown", self.onShutdown) end
-        if self.onThink then Engine.registerGlobalEvent(self.name, "think", self.onThink, self.intervalMs) end
+        if self.onThink then Engine.registerGlobalEvent(self.name, "think", self.onThink, self.intervalMilliseconds) end
     end
-    return ev
+    return event
 end
 
 function TalkAction(...)
-    local ev = {words = {...}}
-    function ev:register()
+    local event = {words = {...}}
+    function event:register()
         assert(self.onSay, "TalkAction without onSay")
         for _, words in ipairs(self.words) do
             Engine.registerTalkAction(words, self.onSay)
         end
     end
-    return ev
+    return event
 end
 
-local function keyedEvent(handlerName, registerFn)
-    local ev = {}
-    function ev:id(...) for _, v in ipairs({...}) do registerTyped(self, "id", v) end end
-    function ev:aid(...) for _, v in ipairs({...}) do registerTyped(self, "aid", v) end end
-    function ev:register()
+local function keyedEvent(handlerName, registerFunction)
+    local event = {}
+    function event:id(...) for _, value in ipairs({...}) do registerTyped(self, "id", value) end end
+    function event:aid(...) for _, value in ipairs({...}) do registerTyped(self, "aid", value) end end
+    function event:register()
         assert(self[handlerName], "missing " .. handlerName)
         assert(self.keys, "call :id() or :aid() before :register()")
         for _, key in ipairs(self.keys) do
-            registerFn(key[1], key[2], self[handlerName])
+            registerFunction(key[1], key[2], self[handlerName])
         end
     end
-    return ev
+    return event
 end
 
 function Action()
@@ -116,8 +116,8 @@ end
 local CALLBACKS = {"onLook", "onMoveItem", "onEquip", "onDeEquip", "onTargetCombat", "onGainExperience", "onTransition"}
 
 function EventCallback()
-    local ev = {}
-    function ev:register()
+    local event = {}
+    function event:register()
         local any = false
         for _, name in ipairs(CALLBACKS) do
             if type(self[name]) == "function" then
@@ -127,5 +127,5 @@ function EventCallback()
         end
         assert(any, "EventCallback without callbacks")
     end
-    return ev
+    return event
 end

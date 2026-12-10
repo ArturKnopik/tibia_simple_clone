@@ -22,29 +22,30 @@ Server::~Server()
 
 bool Server::listen(std::string& error)
 {
-	boost::system::error_code ec;
-	auto addr = asio::ip::make_address(m_config.bindAddress, ec);
-	if (ec) {
+	boost::system::error_code errorCode;
+	auto address = asio::ip::make_address(m_config.bindAddress, errorCode);
+	if (errorCode) {
 		error = "invalid bind address " + m_config.bindAddress;
 		return false;
 	}
-	tcp::endpoint ep(addr, m_config.port);
-	m_acceptor.open(ep.protocol(), ec);
-	if (!ec) {
-		m_acceptor.set_option(tcp::acceptor::reuse_address(true), ec);
+	tcp::endpoint endpoint(address, m_config.port);
+	m_acceptor.open(endpoint.protocol(), errorCode);
+	if (!errorCode) {
+		m_acceptor.set_option(tcp::acceptor::reuse_address(true), errorCode);
 	}
-	if (!ec) {
-		m_acceptor.bind(ep, ec);
+	if (!errorCode) {
+		m_acceptor.bind(endpoint, errorCode);
 	}
-	if (!ec) {
-		m_acceptor.listen(asio::socket_base::max_listen_connections, ec);
+	if (!errorCode) {
+		m_acceptor.listen(asio::socket_base::max_listen_connections, errorCode);
 	}
-	if (ec) {
-		error = "listen on " + m_config.bindAddress + ":" + std::to_string(m_config.port) + " failed: " + ec.message();
+	if (errorCode) {
+		error = "listen on " + m_config.bindAddress + ":" + std::to_string(m_config.port) +
+		        " failed: " + errorCode.message();
 		return false;
 	}
 	m_port = m_acceptor.local_endpoint().port();
-	if (!addr.is_loopback() && !m_config.allowInsecureRemote) {
+	if (!address.is_loopback() && !m_config.allowInsecureRemote) {
 		log::warn(
 		    "Listening on {} without TLS: non-loopback clients will be refused (set allowInsecureRemote only for trusted LANs)",
 		    m_config.bindAddress);
@@ -56,25 +57,25 @@ bool Server::listen(std::string& error)
 
 void Server::accept()
 {
-	m_acceptor.async_accept([this](boost::system::error_code ec, tcp::socket socket) {
-		if (ec) {
-			if (ec != asio::error::operation_aborted) {
-				log::warn("accept failed: {}", ec.message());
+	m_acceptor.async_accept([this](boost::system::error_code errorCode, tcp::socket socket) {
+		if (errorCode) {
+			if (errorCode != asio::error::operation_aborted) {
+				log::warn("accept failed: {}", errorCode.message());
 			}
 			if (m_acceptor.is_open()) {
 				accept();
 			}
 			return;
 		}
-		auto conn = std::make_shared<Connection>(std::move(socket));
-		if (!conn->isLoopback() && !m_config.allowInsecureRemote) {
-			log::warn("Refused plaintext connection from {} (TLS not configured)", conn->remoteAddress());
+		auto connection = std::make_shared<Connection>(std::move(socket));
+		if (!connection->isLoopback() && !m_config.allowInsecureRemote) {
+			log::warn("Refused plaintext connection from {} (TLS not configured)", connection->remoteAddress());
 			boost::system::error_code ignored;
 		} else {
-			conn->setIdleTimeout(std::chrono::seconds(m_config.idleTimeoutSec));
-			log::info("Connection from {}", conn->remoteAddress());
-			auto session = std::make_shared<Session>(conn, m_game, m_accounts, m_workers);
-			std::erase_if(m_sessions, [](auto& w) { return w.expired(); });
+			connection->setIdleTimeout(std::chrono::seconds(m_config.idleTimeoutSeconds));
+			log::info("Connection from {}", connection->remoteAddress());
+			auto session = std::make_shared<Session>(connection, m_game, m_accounts, m_workers);
+			std::erase_if(m_sessions, [](auto& session) { return session.expired(); });
 			m_sessions.push_back(session);
 			session->start();
 		}
@@ -84,11 +85,11 @@ void Server::accept()
 
 void Server::stop()
 {
-	boost::system::error_code ec;
-	m_acceptor.close(ec);
-	for (auto& w : m_sessions) {
-		if (auto s = w.lock()) {
-			s->connection()->close("server stopping");
+	boost::system::error_code errorCode;
+	m_acceptor.close(errorCode);
+	for (auto& weakSession : m_sessions) {
+		if (auto session = weakSession.lock()) {
+			session->connection()->close("server stopping");
 		}
 	}
 	m_sessions.clear();

@@ -40,7 +40,7 @@ public:
 	~ScriptEngine();
 
 	// Runs Lua/lib, items, monsters, events, scripts and world (each directory in name order). Errors are logged.
-	bool load(const std::filesystem::path& luaDir);
+	bool load(const std::filesystem::path& luaDirectory);
 	bool reload();
 	size_t errorCount() const { return m_errors; }
 
@@ -50,36 +50,37 @@ public:
 	void onGlobalThink(Clock::time_point now); // runs the "think" global events that are due
 
 	// --- creature events
-	void onLogin(Player& p);
-	void onLogout(Player& p);
-	void onMove(Player& p, const Position& from, const Position& to);
-	void onThink(Creature& c, int intervalMs);
-	int onHealthChange(Creature& c, Creature* attacker, int delta); // returns the (possibly changed) delta
-	void onAdvance(Player& p, int oldLevel, int newLevel);
-	void onDeath(Creature& c, Creature* killer, uint16_t corpseId, const Position& pos);
+	void onLogin(Player& player);
+	void onLogout(Player& player);
+	void onMove(Player& player, const Position& from, const Position& to);
+	void onThink(Creature& creature, int intervalMilliseconds);
+	int onHealthChange(Creature& creature, Creature* attacker, int delta); // returns the (possibly changed) delta
+	void onAdvance(Player& player, int oldLevel, int newLevel);
+	void onDeath(Creature& creature, Creature* killer, uint16_t corpseId, const Position& position);
 	void onKill(Creature& killer, Creature& target);
 	bool hasCreatureEvent(const std::string& name) const;
 
 	// --- event callbacks
-	bool callbackTransition(Player& p, const Transition& t, const Position& from); // false = cancel
-	std::string callbackLook(Player& p, const Item& item, const std::optional<Position>& pos, std::string description);
-	bool callbackMoveItem(Player& p, const Item& item, uint16_t count, const ItemLocation& from,
+	bool callbackTransition(Player& player, const Transition& transition, const Position& from); // false = cancel
+	std::string callbackLook(Player& player, const Item& item, const std::optional<Position>& position,
+	                         std::string description);
+	bool callbackMoveItem(Player& player, const Item& item, uint16_t count, const ItemLocation& from,
 	                      const ItemLocation& to);
-	bool callbackEquip(Player& p, const Item& item, EquipSlot slot);   // false = refuse
-	bool callbackDeEquip(Player& p, const Item& item, EquipSlot slot); // false = refuse
-	bool callbackTargetCombat(Creature& attacker, Creature& target);   // false = no attack
-	uint64_t callbackGainExperience(Player& p, Creature* source, uint64_t amount);
+	bool callbackEquip(Player& player, const Item& item, EquipSlot slot);   // false = refuse
+	bool callbackDeEquip(Player& player, const Item& item, EquipSlot slot); // false = refuse
+	bool callbackTargetCombat(Creature& attacker, Creature& target);        // false = no attack
+	uint64_t callbackGainExperience(Player& player, Creature* source, uint64_t amount);
 
 	// --- actions, move events, talk actions
 	// An Action for the item's action id, else for its type. `pos` is set for world items. true = handled.
-	bool onUse(Player& p, const Item& item, const std::optional<Position>& pos, const ItemLocation& location);
-	void onStepIn(Creature& c, const Item& item, const Position& pos);
+	bool onUse(Player& player, const Item& item, const std::optional<Position>& position, const ItemLocation& location);
+	void onStepIn(Creature& creature, const Item& item, const Position& position);
 	bool hasStepIn(const Item& item) const;
-	bool onSay(Player& p, const std::string& text); // true = a talk action took the text
+	bool onSay(Player& player, const std::string& text); // true = a talk action took the text
 
 	// --- npcs
 	void onNpcThink(Npc& npc);
-	void onNpcHear(Npc& npc, Player& p, const std::string& text);
+	void onNpcHear(Npc& npc, Player& player, const std::string& text);
 	void onNpcRemoved(uint32_t npcId);
 
 	// Executes a chunk of Lua (console / tests). Returns false and sets error on failure.
@@ -99,18 +100,18 @@ private:
 	void registerGameApi();
 	void registerNpcApi();
 	size_t runScripts();
-	size_t runDirectory(const std::filesystem::path& dir);
+	size_t runDirectory(const std::filesystem::path& directory);
 	void runFile(const std::filesystem::path& file);
 	void clearHandlers();
 
 	// Calls the handler of `type` of every creature event registered on `c`.
 	template <class... Args>
-	void fireCreatureEvent(Creature& c, const char* type, Args&&... args);
+	void fireCreatureEvent(Creature& creature, const char* type, Args&&... args);
 
 	std::unique_ptr<Impl> m_impl;
 	Game& m_game;
 	size_t m_errors = 0;
-	std::filesystem::path m_luaDir;
+	std::filesystem::path m_luaDirectory;
 };
 
 } // namespace g2d

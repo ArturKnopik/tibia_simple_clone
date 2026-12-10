@@ -11,7 +11,7 @@
 namespace g2d {
 
 namespace {
-constexpr float T = EDITOR_TILE;
+constexpr float TILE_SIZE = EDITOR_TILE;
 constexpr int SCREENSHOT_FRAME = 30;
 } // namespace
 
@@ -39,9 +39,9 @@ int EditorApp::run(const std::string& openFile, const std::string& screenshot)
 
 bool EditorApp::init(const std::string& openFile)
 {
-	std::string err;
-	if (!m_types.load(m_root / "Data" / "items.json", err) || !m_atlas.load(m_types, m_root, err)) {
-		log::error("Cannot load item types: {}", err);
+	std::string error;
+	if (!m_types.load(m_root / "Data" / "items.json", error) || !m_atlas.load(m_types, m_root, error)) {
+		log::error("Cannot load item types: {}", error);
 		return false;
 	}
 	m_window.create(sf::VideoMode({1600, 900}), "Game2D Map Editor");
@@ -74,15 +74,15 @@ void EditorApp::prepareScreenshot()
 	m_selectedItem = 1;
 	m_tool = Tool::Inspect;
 	m_showCollision = true;
-	m_view.setCenter({26 * T, 10 * T});
+	m_view.setCenter({26 * TILE_SIZE, 10 * TILE_SIZE});
 	m_validation = m_document.validate();
 }
 
 void EditorApp::frame()
 {
-	while (const std::optional e = m_window.pollEvent()) {
-		ImGui::SFML::ProcessEvent(m_window, *e);
-		processEvent(*e);
+	while (const std::optional event = m_window.pollEvent()) {
+		ImGui::SFML::ProcessEvent(m_window, *event);
+		processEvent(*event);
 	}
 	ImGui::SFML::Update(m_window, m_frameClock.restart());
 	handleCanvasMouse();
@@ -97,20 +97,20 @@ bool EditorApp::saveScreenshotIfDue(const std::string& file, int frame)
 	if (frame != SCREENSHOT_FRAME) {
 		return false;
 	}
-	sf::Texture tex(m_window.getSize());
-	tex.update(m_window);
-	(void)tex.copyToImage().saveToFile(file);
+	sf::Texture texture(m_window.getSize());
+	texture.update(m_window);
+	(void)texture.copyToImage().saveToFile(file);
 	return true;
 }
 
 // ------------------------------------------------------------------ files
 
-void EditorApp::openMap(const std::filesystem::path& p)
+void EditorApp::openMap(const std::filesystem::path& path)
 {
-	std::string err;
-	const auto full = p.is_absolute() ? p : m_root / p;
-	if (!m_document.load(full, err)) {
-		setMessage("Open failed: " + err);
+	std::string error;
+	const auto full = path.is_absolute() ? path : m_root / path;
+	if (!m_document.load(full, error)) {
+		setMessage("Open failed: " + error);
 		return;
 	}
 	m_floor = m_document.map.spawn.z;
@@ -128,46 +128,49 @@ void EditorApp::saveMap(bool saveAs)
 		m_openSaveAsPopup = true;
 		return;
 	}
-	std::string err;
-	if (m_document.save(m_document.path, err)) {
+	std::string error;
+	if (m_document.save(m_document.path, error)) {
 		setMessage("Saved " + m_document.path.string());
 	} else {
-		setMessage("Save failed: " + err);
+		setMessage("Save failed: " + error);
 	}
 }
 
 // ------------------------------------------------------------------ helpers
 
-void EditorApp::centerOn(const Position& p) { m_view.setCenter({p.x * T, p.y * T}); }
-
-void EditorApp::setMessage(std::string m)
+void EditorApp::centerOn(const Position& position)
 {
-	m_message = std::move(m);
+	m_view.setCenter({position.x * TILE_SIZE, position.y * TILE_SIZE});
+}
+
+void EditorApp::setMessage(std::string message)
+{
+	m_message = std::move(message);
 	m_messageTime.restart();
 }
 
 std::optional<Position> EditorApp::mouseTile() const
 {
-	const sf::Vector2f wp = m_window.mapPixelToCoords(sf::Mouse::getPosition(m_window), m_view);
-	if (wp.x < 0 || wp.y < 0) {
+	const sf::Vector2f worldPoint = m_window.mapPixelToCoords(sf::Mouse::getPosition(m_window), m_view);
+	if (worldPoint.x < 0 || worldPoint.y < 0) {
 		return std::nullopt;
 	}
-	const Position p{uint16_t(wp.x / T), uint16_t(wp.y / T), uint8_t(m_floor)};
-	if (!Map::isValidPosition(p)) {
+	const Position position{uint16_t(worldPoint.x / TILE_SIZE), uint16_t(worldPoint.y / TILE_SIZE), uint8_t(m_floor)};
+	if (!Map::isValidPosition(position)) {
 		return std::nullopt;
 	}
-	return p;
+	return position;
 }
 
-sf::Sprite EditorApp::itemSprite(const ItemType& t) const
+sf::Sprite EditorApp::itemSprite(const ItemType& itemType) const
 {
 	static const sf::Texture empty;
-	const sf::Texture* tex = m_atlas.sheet(t.sprite.sheet);
-	sf::Sprite s(tex ? *tex : empty);
-	if (tex) {
-		s.setTextureRect(m_atlas.spriteRect(t));
+	const sf::Texture* texture = m_atlas.sheet(itemType.sprite.sheet);
+	sf::Sprite sprite(texture ? *texture : empty);
+	if (texture) {
+		sprite.setTextureRect(m_atlas.spriteRect(itemType));
 	}
-	return s;
+	return sprite;
 }
 
 EditorApp::TileRange EditorApp::selectionRange() const

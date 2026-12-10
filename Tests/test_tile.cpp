@@ -12,14 +12,14 @@ using namespace g2d;
 
 static ItemTypes makeTypes()
 {
-	ItemTypes t;
-	auto add = [&](uint16_t id, ItemKind k, bool blocking = false) {
-		ItemType it;
-		it.id = id;
-		it.kind = k;
-		it.blocking = blocking;
-		it.name = "i" + std::to_string(id);
-		t.add(it);
+	ItemTypes types;
+	auto add = [&](uint16_t id, ItemKind kind, bool blocking = false) {
+		ItemType itemType;
+		itemType.id = id;
+		itemType.kind = kind;
+		itemType.blocking = blocking;
+		itemType.name = "i" + std::to_string(id);
+		types.add(itemType);
 	};
 	add(1, ItemKind::Ground);
 	add(2, ItemKind::Ground);
@@ -33,110 +33,110 @@ static ItemTypes makeTypes()
 	coins.kind = ItemKind::Common;
 	coins.stackable = true;
 	coins.maxStack = DEFAULT_MAX_STACK;
-	t.add(coins);
+	types.add(coins);
 	ItemType apples = coins; // stackable with a custom max stack
 	apples.id = 51;
 	apples.maxStack = 20;
-	t.add(apples);
-	return t;
+	types.add(apples);
+	return types;
 }
 
 TEST(Tile, StackOrderIsDeterministic)
 {
 	auto types = makeTypes();
-	Tile t({1, 1, 7});
-	t.addItem(Item(40), types);
-	t.addItem(Item(30), types);
-	t.addItem(Item(20), types);
-	t.addItem(Item(1), types);
-	t.addItem(Item(31), types);
-	t.addItem(Item(10), types);
+	Tile tile({1, 1, 7});
+	tile.addItem(Item(40), types);
+	tile.addItem(Item(30), types);
+	tile.addItem(Item(20), types);
+	tile.addItem(Item(1), types);
+	tile.addItem(Item(31), types);
+	tile.addItem(Item(10), types);
 	std::vector<uint16_t> ids;
-	for (auto& i : t.items()) {
-		ids.push_back(i.typeId);
+	for (auto& item : tile.items()) {
+		ids.push_back(item.typeId);
 	}
 	EXPECT_EQ(ids, (std::vector<uint16_t>{1, 10, 20, 30, 31, 40}));
-	t.addItem(Item(2), types); // ground replaced
-	EXPECT_EQ(t.items().front().typeId, 2);
-	EXPECT_EQ(t.items().size(), 6u);
-	EXPECT_TRUE(t.shiftItem(3, 1, types)); // swap the two commons
-	EXPECT_EQ(t.items()[3].typeId, 31);
-	EXPECT_FALSE(t.shiftItem(4, 1, types)); // cannot cross into Top layer
+	tile.addItem(Item(2), types); // ground replaced
+	EXPECT_EQ(tile.items().front().typeId, 2);
+	EXPECT_EQ(tile.items().size(), 6u);
+	EXPECT_TRUE(tile.shiftItem(3, 1, types)); // swap the two commons
+	EXPECT_EQ(tile.items()[3].typeId, 31);
+	EXPECT_FALSE(tile.shiftItem(4, 1, types)); // cannot cross into Top layer
 }
 
 TEST(Tile, Walkability)
 {
 	auto types = makeTypes();
-	Tile t({0, 0, 7});
-	EXPECT_FALSE(t.isWalkable(types));
-	t.addItem(Item(1), types);
-	EXPECT_TRUE(t.isFree(types));
-	t.addCreature(5);
-	EXPECT_FALSE(t.isFree(types));
-	t.removeCreature(5);
-	t.addItem(Item(20), types);
-	EXPECT_FALSE(t.isWalkable(types));
+	Tile tile({0, 0, 7});
+	EXPECT_FALSE(tile.isWalkable(types));
+	tile.addItem(Item(1), types);
+	EXPECT_TRUE(tile.isFree(types));
+	tile.addCreature(5);
+	EXPECT_FALSE(tile.isFree(types));
+	tile.removeCreature(5);
+	tile.addItem(Item(20), types);
+	EXPECT_FALSE(tile.isWalkable(types));
 }
 
 TEST(Map, SparseLookupAndCreatureIndex)
 {
-	Map m;
-	m.getOrCreateTile({100, 150, 3});
-	EXPECT_NE(m.getTile({100, 150, 3}), nullptr);
-	EXPECT_EQ(m.getTile({100, 150, 4}), nullptr);
-	EXPECT_EQ(m.tileCount(), 1u);
-	m.indexCreature(7, {50, 50, 7});
-	int n = 0;
-	m.forEachCreatureIn(40, 40, 60, 60, 7, 7, [&](uint32_t id) {
+	Map map;
+	map.getOrCreateTile({100, 150, 3});
+	EXPECT_NE(map.getTile({100, 150, 3}), nullptr);
+	EXPECT_EQ(map.getTile({100, 150, 4}), nullptr);
+	EXPECT_EQ(map.tileCount(), 1u);
+	map.indexCreature(7, {50, 50, 7});
+	int visited = 0;
+	map.forEachCreatureIn(40, 40, 60, 60, 7, 7, [&](uint32_t id) {
 		EXPECT_EQ(id, 7u);
-		++n;
+		++visited;
 	});
-	EXPECT_EQ(n, 1);
-	m.unindexCreature(7, {50, 50, 7});
-	n = 0;
-	m.forEachCreatureIn(0, 0, 199, 199, 0, 15, [&](uint32_t) { ++n; });
-	EXPECT_EQ(n, 0);
+	EXPECT_EQ(visited, 1);
+	map.unindexCreature(7, {50, 50, 7});
+	visited = 0;
+	map.forEachCreatureIn(0, 0, 199, 199, 0, 15, [&](uint32_t) { ++visited; });
+	EXPECT_EQ(visited, 0);
 }
 
 TEST(Viewport, FloorsAndVisibility)
 {
-	auto f = visibleFloors(7);
-	EXPECT_EQ(f.start, 7);
-	EXPECT_EQ(f.end, 0);
-	f = visibleFloors(9);
-	EXPECT_EQ(f.start, 7);
-	EXPECT_EQ(f.end, 11);
-	const Position v{20, 20, 7};
-	EXPECT_TRUE(canSee(v, {12, 14, 7}));
-	EXPECT_FALSE(canSee(v, {11, 14, 7}));
-	EXPECT_TRUE(canSee(v, {29, 27, 7}));
-	EXPECT_FALSE(canSee(v, {20, 20, 8})); // underground hidden from surface
-	EXPECT_TRUE(canSee(v, {30, 28, 6}));  // floor above is offset by +1
+	auto floors = visibleFloors(7);
+	EXPECT_EQ(floors.start, 7);
+	EXPECT_EQ(floors.end, 0);
+	floors = visibleFloors(9);
+	EXPECT_EQ(floors.start, 7);
+	EXPECT_EQ(floors.end, 11);
+	const Position viewer{20, 20, 7};
+	EXPECT_TRUE(canSee(viewer, {12, 14, 7}));
+	EXPECT_FALSE(canSee(viewer, {11, 14, 7}));
+	EXPECT_TRUE(canSee(viewer, {29, 27, 7}));
+	EXPECT_FALSE(canSee(viewer, {20, 20, 8})); // underground hidden from surface
+	EXPECT_TRUE(canSee(viewer, {30, 28, 6}));  // floor above is offset by +1
 	EXPECT_FALSE(canSee({20, 20, 9}, {20, 20, 12}));
 }
 
 TEST(MapIO, RoundTripWithTransitions)
 {
 	auto types = makeTypes();
-	Map m;
-	m.id = "t";
-	m.name = "Test";
-	m.spawn = {1, 1, 7};
-	m.getOrCreateTile({1, 1, 7}).addItem(Item(1), types);
+	Map map;
+	map.id = "t";
+	map.name = "Test";
+	map.spawn = {1, 1, 7};
+	map.getOrCreateTile({1, 1, 7}).addItem(Item(1), types);
 	Item stairs(30);
 	stairs.actionId = 77;
 	stairs.transition = Transition{TransitionType::Teleport, {3, 4, 6}};
-	stairs.props.emplace_back("key", "value");
-	m.getOrCreateTile({2, 1, 7}).addItem(Item(1), types);
-	m.getOrCreateTile({2, 1, 7}).addItem(stairs, types);
+	stairs.properties.emplace_back("key", "value");
+	map.getOrCreateTile({2, 1, 7}).addItem(Item(1), types);
+	map.getOrCreateTile({2, 1, 7}).addItem(stairs, types);
 	const auto path = std::filesystem::temp_directory_path() / "g2d_test_map.json";
-	std::string err;
-	ASSERT_TRUE(saveMap(path, m, err)) << err;
-	Map l;
-	ASSERT_TRUE(loadMap(path, l, types, err)) << err;
-	EXPECT_EQ(l.id, "t");
-	ASSERT_NE(l.getTile({2, 1, 7}), nullptr);
-	EXPECT_TRUE(l.getTile({2, 1, 7})->sameContent(*m.getTile({2, 1, 7})));
+	std::string error;
+	ASSERT_TRUE(saveMap(path, map, error)) << error;
+	Map loaded;
+	ASSERT_TRUE(loadMap(path, loaded, types, error)) << error;
+	EXPECT_EQ(loaded.id, "t");
+	ASSERT_NE(loaded.getTile({2, 1, 7}), nullptr);
+	EXPECT_TRUE(loaded.getTile({2, 1, 7})->sameContent(*map.getTile({2, 1, 7})));
 	std::filesystem::remove(path);
 }
 
@@ -144,15 +144,15 @@ TEST(MapIO, ShippedMapsLoad)
 {
 	const auto root = findDataRoot();
 	ItemTypes types;
-	std::string err;
-	ASSERT_TRUE(types.load(root / "Data" / "items.json", err)) << err;
-	for (const char* f : {"Maps/world.json"}) {
-		Map m;
-		EXPECT_TRUE(loadMap(root / f, m, types, err)) << f << ": " << err;
-		const size_t eagerTiles = m.tileCount(); // only permanent chunks are loaded up front
-		m.loadAllChunks();
-		EXPECT_LT(eagerTiles, m.tileCount());
-		EXPECT_GT(m.tileCount(), 100u);
+	std::string error;
+	ASSERT_TRUE(types.load(root / "Data" / "items.json", error)) << error;
+	for (const char* file : {"Maps/world.json"}) {
+		Map map;
+		EXPECT_TRUE(loadMap(root / file, map, types, error)) << file << ": " << error;
+		const size_t eagerTiles = map.tileCount(); // only permanent chunks are loaded up front
+		map.loadAllChunks();
+		EXPECT_LT(eagerTiles, map.tileCount());
+		EXPECT_GT(map.tileCount(), 100u);
 	}
 }
 
@@ -161,20 +161,22 @@ TEST(MapIO, ShippedMapsLoad)
 TEST(Pathfinding, GoesAroundWallsAndReportsUnreachable)
 {
 	// 10x10 open floor with a vertical wall at x=5 (gap at y=9)
-	auto passable = [](const g2d::Position& p) { return p.x < 10 && p.y < 10 && !(p.x == 5 && p.y < 9); };
+	auto passable = [](const g2d::Position& position) {
+		return position.x < 10 && position.y < 10 && !(position.x == 5 && position.y < 9);
+	};
 	const g2d::Position from{2, 2, 7}, target{8, 2, 7};
-	auto adjacent = [&](const g2d::Position& p) { return p.isAdjacent(target) && p != target; };
+	auto adjacent = [&](const g2d::Position& position) { return position.isAdjacent(target) && position != target; };
 	auto path = g2d::findPath(from, target, adjacent, passable);
 	ASSERT_FALSE(path.empty());
-	g2d::Position p = from;
-	for (auto d : path) {
-		p = p.moved(d);
-		EXPECT_TRUE(passable(p));
+	g2d::Position walker = from;
+	for (auto direction : path) {
+		walker = walker.moved(direction);
+		EXPECT_TRUE(passable(walker));
 	}
-	EXPECT_TRUE(adjacent(p));
+	EXPECT_TRUE(adjacent(walker));
 	EXPECT_EQ(path.size(), 18u); // 7 down to the gap row, 5 east, 6 up to (7,3) next to the target
 	// no gap: unreachable
-	auto closed = [](const g2d::Position& q) { return q.x < 10 && q.y < 10 && q.x != 5; };
+	auto closed = [](const g2d::Position& position) { return position.x < 10 && position.y < 10 && position.x != 5; };
 	EXPECT_TRUE(g2d::findPath(from, target, adjacent, closed).empty());
 	// already at a goal
 	EXPECT_TRUE(g2d::findPath({7, 2, 7}, target, adjacent, passable).empty());
@@ -195,9 +197,9 @@ void makeChunkedMap(const ItemTypes& types, Map& loaded, bool permanentFirstChun
 		source.setChunkPermanent(Map::chunkKey(0, 0), true);
 	}
 	const auto path = std::filesystem::temp_directory_path() / "g2d_test_chunks.json";
-	std::string err;
-	ASSERT_TRUE(saveMap(path, source, err)) << err;
-	ASSERT_TRUE(loadMap(path, loaded, types, err)) << err;
+	std::string error;
+	ASSERT_TRUE(saveMap(path, source, error)) << error;
+	ASSERT_TRUE(loadMap(path, loaded, types, error)) << error;
 	std::filesystem::remove(path);
 }
 } // namespace
@@ -253,10 +255,10 @@ TEST(MapChunks, WorldIsUnboundedAndPermanentFlagIsSaved)
 	map.getOrCreateTile({60000, 61000, 7}).addItem(Item(1), types);
 	map.setChunkPermanent(Map::chunkKeyOf({60000, 61000, 7}), true);
 	const auto path = std::filesystem::temp_directory_path() / "g2d_test_big.json";
-	std::string err;
-	ASSERT_TRUE(saveMap(path, map, err)) << err;
+	std::string error;
+	ASSERT_TRUE(saveMap(path, map, error)) << error;
 	Map loaded;
-	ASSERT_TRUE(loadMap(path, loaded, types, err)) << err;
+	ASSERT_TRUE(loadMap(path, loaded, types, error)) << error;
 	std::filesystem::remove(path);
 	EXPECT_TRUE(loaded.isChunkPermanent(Map::chunkKeyOf({60000, 61000, 7})));
 	ASSERT_NE(loaded.getTile({60000, 61000, 7}), nullptr);
@@ -312,8 +314,8 @@ TEST(TileStacks, MaxStackComesFromItemsJson)
 {
 	const auto root = findDataRoot();
 	ItemTypes types;
-	std::string err;
-	ASSERT_TRUE(types.load(root / "Data" / "items.json", err)) << err;
+	std::string error;
+	ASSERT_TRUE(types.load(root / "Data" / "items.json", error)) << error;
 	EXPECT_EQ(types.defaultMaxStack, DEFAULT_MAX_STACK);
 	EXPECT_EQ(types.maxStackOf(64), 100); // gold coin: default
 	EXPECT_EQ(types.maxStackOf(65), 20);  // apple: own maxStack

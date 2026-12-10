@@ -32,14 +32,14 @@ void openIfRequested(bool& request, const char* name)
 	}
 }
 
-uint16_t clampMapSize(int v) { return uint16_t(std::clamp(v, 1, MAX_INITIAL_FILL_SIZE)); }
+uint16_t clampMapSize(int value) { return uint16_t(std::clamp(value, 1, MAX_INITIAL_FILL_SIZE)); }
 
 // True when the sheet cell has at least one visible pixel (sampled every other pixel).
-bool cellHasPixels(const sf::Image& img, const sf::IntRect& r)
+bool cellHasPixels(const sf::Image& image, const sf::IntRect& rectangle)
 {
-	for (int y = 0; y < r.size.y; y += PIXEL_SAMPLE_STEP) {
-		for (int x = 0; x < r.size.x; x += PIXEL_SAMPLE_STEP) {
-			if (img.getPixel({unsigned(r.position.x + x), unsigned(r.position.y + y)}).a > 0) {
+	for (int y = 0; y < rectangle.size.y; y += PIXEL_SAMPLE_STEP) {
+		for (int x = 0; x < rectangle.size.x; x += PIXEL_SAMPLE_STEP) {
+			if (image.getPixel({unsigned(rectangle.position.x + x), unsigned(rectangle.position.y + y)}).a > 0) {
 				return true;
 			}
 		}
@@ -63,7 +63,7 @@ void EditorApp::openRequestedPopups()
 {
 	openIfRequested(m_openNewPopup, "New map");
 	openIfRequested(m_openOpenPopup, "Open map");
-	openIfRequested(m_openPropsPopup, "Map properties");
+	openIfRequested(m_openPropertiesPopup, "Map properties");
 	openIfRequested(m_openImportPopup, "Import tileset");
 	openIfRequested(m_openSaveAsPopup, "Save map as");
 }
@@ -95,10 +95,10 @@ void EditorApp::popupOpenMap()
 	if (!ImGui::BeginPopupModal("Open map", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
 		return;
 	}
-	std::error_code ec;
-	for (const auto& e : std::filesystem::directory_iterator(m_root / "Maps", ec)) {
-		if (e.path().extension() == ".json" && ImGui::Selectable(e.path().filename().string().c_str())) {
-			openMap(e.path());
+	std::error_code errorCode;
+	for (const auto& entry : std::filesystem::directory_iterator(m_root / "Maps", errorCode)) {
+		if (entry.path().extension() == ".json" && ImGui::Selectable(entry.path().filename().string().c_str())) {
+			openMap(entry.path());
 			ImGui::CloseCurrentPopup();
 		}
 	}
@@ -117,12 +117,12 @@ void EditorApp::popupSaveAs()
 	}
 	ImGui::InputText("Path (relative to project)", m_pathInput, sizeof(m_pathInput));
 	if (actionButtons("Save")) {
-		std::string err;
+		std::string error;
 		const auto full = m_root / m_pathInput;
-		if (m_document.save(full, err)) {
+		if (m_document.save(full, error)) {
 			setMessage("Saved " + full.string() + " (add it to Server/config/server.json maps)");
 		} else {
-			setMessage("Save failed: " + err);
+			setMessage("Save failed: " + error);
 		}
 		ImGui::CloseCurrentPopup();
 	}
@@ -166,40 +166,40 @@ void EditorApp::popupImport()
 
 void EditorApp::importTileset()
 {
-	std::string err;
+	std::string error;
 	const std::string sheetName =
 	    m_importSheet[0] ? m_importSheet : std::filesystem::path(m_importPath).stem().string();
-	sf::Image img;
-	if (!m_atlas.loadSheet(sheetName, m_root / m_importPath, err) || !img.loadFromFile(m_root / m_importPath)) {
-		setMessage("Import failed: " + (err.empty() ? std::string("cannot read image") : err));
+	sf::Image image;
+	if (!m_atlas.loadSheet(sheetName, m_root / m_importPath, error) || !image.loadFromFile(m_root / m_importPath)) {
+		setMessage("Import failed: " + (error.empty() ? std::string("cannot read image") : error));
 		return;
 	}
 	m_types.sheets[sheetName] = m_importPath;
-	const int created = createTypesFromSheet(sheetName, img);
+	const int created = createTypesFromSheet(sheetName, image);
 	setMessage(std::format("Imported {} item types from {} (Save items.json to keep)", created, sheetName));
 }
 
 // One new item type per non-empty cell of the sheet; returns how many were created.
-int EditorApp::createTypesFromSheet(const std::string& sheetName, const sf::Image& img)
+int EditorApp::createTypesFromSheet(const std::string& sheetName, const sf::Image& image)
 {
 	std::string fileStem = sheetName;
-	for (char& ch : fileStem) {
-		if (!std::isalnum(static_cast<unsigned char>(ch)) && ch != '_' && ch != '-') {
-			ch = '_';
+	for (char& character : fileStem) {
+		if (!std::isalnum(static_cast<unsigned char>(character)) && character != '_' && character != '-') {
+			character = '_';
 		}
 	}
 	int created = 0;
-	for (int c = 0; c < m_atlas.cellCount(sheetName); ++c) {
-		if (!cellHasPixels(img, m_atlas.cellRect(sheetName, c))) {
+	for (int cell = 0; cell < m_atlas.cellCount(sheetName); ++cell) {
+		if (!cellHasPixels(image, m_atlas.cellRect(sheetName, cell))) {
 			continue;
 		}
-		ItemType nt;
-		nt.id = m_types.nextFreeId();
-		nt.name = sheetName + " " + std::to_string(c);
-		nt.kind = ItemKind(m_importKind);
-		nt.sprite = {sheetName, c, 1, 250};
-		nt.file = "items/" + fileStem + ".json"; // one sub-file per imported tileset
-		m_types.add(nt);
+		ItemType itemType;
+		itemType.id = m_types.nextFreeId();
+		itemType.name = sheetName + " " + std::to_string(cell);
+		itemType.kind = ItemKind(m_importKind);
+		itemType.sprite = {sheetName, cell, 1, 250};
+		itemType.file = "items/" + fileStem + ".json"; // one sub-file per imported tileset
+		m_types.add(itemType);
 		++created;
 	}
 	return created;

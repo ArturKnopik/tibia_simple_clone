@@ -14,7 +14,7 @@ public:
 	float value() const { return m_value; }
 	void setFillColor(sf::Color color) { m_fill = color; }
 	void setText(std::string text) { m_text = std::move(text); }
-	void onDraw(const DrawContext& ctx) const override;
+	void onDraw(const DrawContext& context) const override;
 
 private:
 	float m_value = 0.f;

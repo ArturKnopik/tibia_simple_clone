@@ -21,7 +21,7 @@ public:
 	explicit Panel(PanelStyle style = PanelStyle::Raised) : m_style(style) {}
 	void setStyle(PanelStyle style) { m_style = style; }
 	void setColor(std::optional<sf::Color> color) { m_color = color; }
-	void onDraw(const DrawContext& ctx) const override;
+	void onDraw(const DrawContext& context) const override;
 
 private:
 	PanelStyle m_style;

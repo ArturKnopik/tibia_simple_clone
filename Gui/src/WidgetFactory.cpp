@@ -14,16 +14,16 @@ using json = nlohmann::json;
 constexpr std::array<std::string_view, 9> ANCHOR_NAMES = {"TopLeft", "Top",        "TopRight", "Left",       "Center",
                                                           "Right",   "BottomLeft", "Bottom",   "BottomRight"};
 
-sf::Vector2f vec(const json& spec, const char* key, sf::Vector2f fallback = {})
+sf::Vector2f vectorFrom(const json& specification, const char* key, sf::Vector2f fallback = {})
 {
-	const auto it = spec.find(key);
-	if (it == spec.end()) {
+	const auto found = specification.find(key);
+	if (found == specification.end()) {
 		return fallback;
 	}
-	if (!it->is_array() || it->size() != 2 || !(*it)[0].is_number() || !(*it)[1].is_number()) {
+	if (!found->is_array() || found->size() != 2 || !(*found)[0].is_number() || !(*found)[1].is_number()) {
 		throw LayoutError(std::string("'") + key + "' must be [x, y]");
 	}
-	return {(*it)[0].get<float>(), (*it)[1].get<float>()};
+	return {(*found)[0].get<float>(), (*found)[1].get<float>()};
 }
 
 Anchor anchorFrom(const std::string& name)
@@ -61,20 +61,24 @@ PanelStyle panelStyleFrom(const std::string& name)
 	return PanelStyle::Raised;
 }
 
-std::optional<sf::Color> colorFrom(const json& spec, const char* key)
+std::optional<sf::Color> colorFrom(const json& specification, const char* key)
 {
-	const auto it = spec.find(key);
-	if (it == spec.end()) {
+	const auto found = specification.find(key);
+	if (found == specification.end()) {
 		return std::nullopt;
 	}
-	if (!it->is_array() || it->size() < 3) {
+	if (!found->is_array() || found->size() < 3) {
 		throw LayoutError(std::string("'") + key + "' must be [r, g, b] or [r, g, b, a]");
 	}
-	const auto c = it->get<std::vector<int>>();
-	return sf::Color(uint8_t(c[0]), uint8_t(c[1]), uint8_t(c[2]), uint8_t(c.size() > 3 ? c[3] : 255));
+	const auto components = found->get<std::vector<int>>();
+	return sf::Color(uint8_t(components[0]), uint8_t(components[1]), uint8_t(components[2]),
+	                 uint8_t(components.size() > 3 ? components[3] : 255));
 }
 
-std::string text(const json& spec, const char* key = "text") { return spec.value(key, std::string()); }
+std::string text(const json& specification, const char* key = "text")
+{
+	return specification.value(key, std::string());
+}
 
 } // namespace
 
@@ -99,129 +103,137 @@ void WidgetFactory::registerBuiltins()
 
 void WidgetFactory::registerTextWidgets()
 {
-	registerType("Label", [](const json& s) {
-		auto w = std::make_unique<Label>(text(s), alignFrom(s.value("align", std::string("left"))));
-		w->setTextSize(s.value("textSize", 0u));
-		w->setColor(colorFrom(s, "color"));
-		return w;
+	registerType("Label", [](const json& specification) {
+		auto widget =
+		    std::make_unique<Label>(text(specification), alignFrom(specification.value("align", std::string("left"))));
+		widget->setTextSize(specification.value("textSize", 0u));
+		widget->setColor(colorFrom(specification, "color"));
+		return widget;
 	});
-	registerType("ProgressBar", [](const json& s) {
-		auto w = std::make_unique<ProgressBar>(colorFrom(s, "color").value_or(sf::Color(190, 30, 30)));
-		w->setValue(s.value("value", 0.f));
-		w->setText(text(s));
-		return w;
+	registerType("ProgressBar", [](const json& specification) {
+		auto widget = std::make_unique<ProgressBar>(colorFrom(specification, "color").value_or(sf::Color(190, 30, 30)));
+		widget->setValue(specification.value("value", 0.f));
+		widget->setText(text(specification));
+		return widget;
 	});
-	registerType("TextLog", [](const json& s) {
-		auto w = std::make_unique<TextLog>();
-		w->setMaxLines(s.value("maxLines", size_t(200)));
-		return w;
+	registerType("TextLog", [](const json& specification) {
+		auto widget = std::make_unique<TextLog>();
+		widget->setMaxLines(specification.value("maxLines", size_t(200)));
+		return widget;
 	});
 }
 
 void WidgetFactory::registerInputWidgets()
 {
-	registerType("Button", [](const json& s) { return std::make_unique<Button>(text(s)); });
-	registerType("CheckBox",
-	             [](const json& s) { return std::make_unique<CheckBox>(text(s), s.value("checked", false)); });
-	registerType("TextBox", [](const json& s) {
-		auto w = std::make_unique<TextBox>();
-		w->setMaxLength(s.value("maxLength", size_t(256)));
-		w->setPassword(s.value("password", false));
-		w->setPlaceholder(text(s, "placeholder"));
-		w->setText(text(s));
-		return w;
+	registerType("Button", [](const json& specification) { return std::make_unique<Button>(text(specification)); });
+	registerType("CheckBox", [](const json& specification) {
+		return std::make_unique<CheckBox>(text(specification), specification.value("checked", false));
 	});
-	registerType("Slider", [](const json& s) {
-		return std::make_unique<Slider>(s.value("min", 0.f), s.value("max", 1.f), s.value("step", 0.f),
-		                                s.value("value", 0.f));
+	registerType("TextBox", [](const json& specification) {
+		auto widget = std::make_unique<TextBox>();
+		widget->setMaxLength(specification.value("maxLength", size_t(256)));
+		widget->setPassword(specification.value("password", false));
+		widget->setPlaceholder(text(specification, "placeholder"));
+		widget->setText(text(specification));
+		return widget;
 	});
-	registerType("LabeledSlider", [](const json& s) {
-		return std::make_unique<LabeledSlider>(text(s), s.value("min", 0.f), s.value("max", 1.f), s.value("step", 0.f),
-		                                       s.value("value", 0.f), s.value("labelWidth", 130.f));
+	registerType("Slider", [](const json& specification) {
+		return std::make_unique<Slider>(specification.value("min", 0.f), specification.value("max", 1.f),
+		                                specification.value("step", 0.f), specification.value("value", 0.f));
 	});
-	registerType("ItemSlot", [](const json& s) { return std::make_unique<ItemSlot>(s.value("index", size_t(0))); });
-	registerType("ItemGrid", [](const json& s) {
-		return std::make_unique<ItemGrid>(s.value("slots", size_t(1)), s.value("columns", size_t(1)),
-		                                  s.value("slotSize", ItemSlot::DEFAULT_SIZE),
-		                                  s.value("spacing", ItemGrid::DEFAULT_SPACING));
+	registerType("LabeledSlider", [](const json& specification) {
+		return std::make_unique<LabeledSlider>(text(specification), specification.value("min", 0.f),
+		                                       specification.value("max", 1.f), specification.value("step", 0.f),
+		                                       specification.value("value", 0.f),
+		                                       specification.value("labelWidth", 130.f));
+	});
+	registerType("ItemSlot", [](const json& specification) {
+		return std::make_unique<ItemSlot>(specification.value("index", size_t(0)));
+	});
+	registerType("ItemGrid", [](const json& specification) {
+		return std::make_unique<ItemGrid>(specification.value("slots", size_t(1)),
+		                                  specification.value("columns", size_t(1)),
+		                                  specification.value("slotSize", ItemSlot::DEFAULT_SIZE),
+		                                  specification.value("spacing", ItemGrid::DEFAULT_SPACING));
 	});
 }
 
 void WidgetFactory::registerContainers()
 {
-	registerType("Panel", [](const json& s) {
-		auto w = std::make_unique<Panel>(panelStyleFrom(s.value("style", std::string("raised"))));
-		w->setColor(colorFrom(s, "color"));
-		return w;
+	registerType("Panel", [](const json& specification) {
+		auto widget = std::make_unique<Panel>(panelStyleFrom(specification.value("style", std::string("raised"))));
+		widget->setColor(colorFrom(specification, "color"));
+		return widget;
 	});
-	registerType("Column", [](const json& s) {
-		return std::make_unique<Column>(s.value("spacing", 4.f), s.value("padding", 0.f));
+	registerType("Column", [](const json& specification) {
+		return std::make_unique<Column>(specification.value("spacing", 4.f), specification.value("padding", 0.f));
 	});
-	registerType("Window", [](const json& s) {
-		auto w = std::make_unique<Window>(text(s, "title"), s.value("closable", false));
-		w->setDraggable(s.value("draggable", true));
-		return w;
+	registerType("Window", [](const json& specification) {
+		auto widget = std::make_unique<Window>(text(specification, "title"), specification.value("closable", false));
+		widget->setDraggable(specification.value("draggable", true));
+		return widget;
 	});
 }
 
 // ------------------------------------------------------------------ building
 
-void WidgetFactory::applyCommon(Widget& w, const json& spec)
+void WidgetFactory::applyCommon(Widget& widget, const json& specification)
 {
-	if (spec.contains("id")) {
-		w.setId(spec.at("id").get<std::string>());
+	if (specification.contains("id")) {
+		widget.setId(specification.at("id").get<std::string>());
 	}
-	if (spec.contains("size")) {
-		w.setSize(vec(spec, "size"));
+	if (specification.contains("size")) {
+		widget.setSize(vectorFrom(specification, "size"));
 	}
-	if (spec.contains("position")) {
-		w.setPosition(vec(spec, "position"));
+	if (specification.contains("position")) {
+		widget.setPosition(vectorFrom(specification, "position"));
 	}
-	if (spec.contains("anchor")) {
-		w.setAnchor(anchorFrom(spec.at("anchor").get<std::string>()), vec(spec, "offset"));
+	if (specification.contains("anchor")) {
+		widget.setAnchor(anchorFrom(specification.at("anchor").get<std::string>()),
+		                 vectorFrom(specification, "offset"));
 	}
-	w.setFillParent(spec.value("fill", false));
-	w.setVisible(spec.value("visible", true));
-	w.setEnabled(spec.value("enabled", true));
-	if (spec.contains("transparent")) {
-		w.setMouseTransparent(spec.at("transparent").get<bool>());
+	widget.setFillParent(specification.value("fill", false));
+	widget.setVisible(specification.value("visible", true));
+	widget.setEnabled(specification.value("enabled", true));
+	if (specification.contains("transparent")) {
+		widget.setMouseTransparent(specification.at("transparent").get<bool>());
 	}
 }
 
-std::unique_ptr<Widget> WidgetFactory::create(const json& spec) const
+std::unique_ptr<Widget> WidgetFactory::create(const json& specification) const
 {
-	if (!spec.is_object()) {
+	if (!specification.is_object()) {
 		throw LayoutError("a widget spec must be a JSON object");
 	}
-	const std::string type = spec.value("type", std::string());
-	const auto it = m_creators.find(type);
-	if (it == m_creators.end()) {
+	const std::string type = specification.value("type", std::string());
+	const auto found = m_creators.find(type);
+	if (found == m_creators.end()) {
 		throw LayoutError("unknown widget type '" + type + "'");
 	}
-	std::unique_ptr<Widget> widget = it->second(spec);
-	applyCommon(*widget, spec);
-	for (const json& child : spec.value("children", json::array())) {
+	std::unique_ptr<Widget> widget = found->second(specification);
+	applyCommon(*widget, specification);
+	for (const json& child : specification.value("children", json::array())) {
 		widget->adopt(create(child));
 	}
 	return widget;
 }
 
-Widget& WidgetFactory::build(Widget& parent, const json& spec) const
+Widget& WidgetFactory::build(Widget& parent, const json& specification) const
 {
 	try {
-		if (!spec.is_array()) {
-			return parent.adopt(create(spec));
+		if (!specification.is_array()) {
+			return parent.adopt(create(specification));
 		}
 		std::vector<std::unique_ptr<Widget>> built;
-		for (const json& s : spec) {
-			built.push_back(create(s));
+		for (const json& childSpecification : specification) {
+			built.push_back(create(childSpecification));
 		}
-		for (auto& w : built) {
-			parent.adopt(std::move(w));
+		for (auto& widget : built) {
+			parent.adopt(std::move(widget));
 		}
 		return parent;
-	} catch (const nlohmann::json::exception& e) {
-		throw LayoutError(e.what());
+	} catch (const nlohmann::json::exception& exception) {
+		throw LayoutError(exception.what());
 	}
 }
 
@@ -231,11 +243,11 @@ Widget& WidgetFactory::buildFromFile(Widget& parent, const std::filesystem::path
 	if (!in) {
 		throw LayoutError("cannot open " + file.string());
 	}
-	const json spec = json::parse(in, nullptr, false);
-	if (spec.is_discarded()) {
+	const json specification = json::parse(in, nullptr, false);
+	if (specification.is_discarded()) {
 		throw LayoutError("invalid JSON in " + file.string());
 	}
-	return build(parent, spec);
+	return build(parent, specification);
 }
 
 } // namespace g2d::gui

@@ -23,10 +23,10 @@ Window::Window(std::string title, bool closable) : m_title(std::move(title))
 	close.setAnchor(Anchor::TopRight, {-3.f, 2.f});
 }
 
-sf::Vector2f Window::clampToParent(sf::Vector2f pos, sf::Vector2f parentSize) const
+sf::Vector2f Window::clampToParent(sf::Vector2f position, sf::Vector2f parentSize) const
 {
-	const sf::Vector2f maxPos(std::max(0.f, parentSize.x - size().x), std::max(0.f, parentSize.y - TITLE_HEIGHT));
-	return {std::clamp(pos.x, 0.f, maxPos.x), std::clamp(pos.y, 0.f, maxPos.y)};
+	const sf::Vector2f maxPosition(std::max(0.f, parentSize.x - size().x), std::max(0.f, parentSize.y - TITLE_HEIGHT));
+	return {std::clamp(position.x, 0.f, maxPosition.x), std::clamp(position.y, 0.f, maxPosition.y)};
 }
 
 void Window::onLayout(sf::Vector2f parentSize)
@@ -41,15 +41,16 @@ void Window::onLayout(sf::Vector2f parentSize)
 	}
 }
 
-void Window::onDraw(const DrawContext& ctx) const
+void Window::onDraw(const DrawContext& context) const
 {
-	const Theme& th = ctx.theme;
-	const sf::FloatRect r = globalBounds();
-	drawBevel(ctx.target, r, th.panel, th.light, th.dark);
-	const sf::FloatRect bar({r.position.x + 2.f, r.position.y + 2.f}, {r.size.x - 4.f, TITLE_HEIGHT - 2.f});
-	fillRect(ctx.target, bar, th.titleBar);
-	fillRect(ctx.target, {{bar.position.x, bar.position.y + bar.size.y}, {bar.size.x, 1.f}}, th.dark);
-	drawStringIn(ctx.target, th, m_title, bar, th.textSize - 1, th.titleText, Align::Center);
+	const Theme& theme = context.theme;
+	const sf::FloatRect rectangle = globalBounds();
+	drawBevel(context.target, rectangle, theme.panel, theme.light, theme.dark);
+	const sf::FloatRect bar({rectangle.position.x + 2.f, rectangle.position.y + 2.f},
+	                        {rectangle.size.x - 4.f, TITLE_HEIGHT - 2.f});
+	fillRect(context.target, bar, theme.titleBar);
+	fillRect(context.target, {{bar.position.x, bar.position.y + bar.size.y}, {bar.size.x, 1.f}}, theme.dark);
+	drawStringIn(context.target, theme, m_title, bar, theme.textSize - 1, theme.titleText, Align::Center);
 }
 
 void Window::onMousePress(sf::Vector2f local, sf::Mouse::Button button)

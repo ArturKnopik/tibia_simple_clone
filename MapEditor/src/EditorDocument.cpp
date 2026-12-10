@@ -16,8 +16,8 @@ void EditorDocument::newMap(const std::string& id, const std::string& name, uint
 	map.spawn = {uint16_t(fillWidth / 2), uint16_t(fillHeight / 2), z};
 	map.metadata = nlohmann::json::object();
 	map.tilesets.clear();
-	for (auto& [k, v] : m_types.sheets) {
-		map.tilesets.push_back(k);
+	for (auto& [sheetName, sheetFile] : m_types.sheets) {
+		map.tilesets.push_back(sheetName);
 	}
 	if (fillGround && m_types.get(fillGround)) {
 		for (uint16_t x = 0; x < fillWidth; ++x) {
@@ -34,24 +34,24 @@ void EditorDocument::newMap(const std::string& id, const std::string& name, uint
 
 bool EditorDocument::load(const std::filesystem::path& file, std::string& error)
 {
-	Map m;
-	if (!loadMap(file, m, m_types, error)) {
+	Map loaded;
+	if (!loadMap(file, loaded, m_types, error)) {
 		return false;
 	}
-	m.loadAllChunks(); // the editor works on the whole world in memory
+	loaded.loadAllChunks(); // the editor works on the whole world in memory
 	map.clear();
-	map.id = m.id;
-	map.name = m.name;
-	for (ChunkKey chunk : m.permanentChunks()) {
+	map.id = loaded.id;
+	map.name = loaded.name;
+	for (ChunkKey chunk : loaded.permanentChunks()) {
 		map.setChunkPermanent(chunk, true);
 	}
-	map.spawn = m.spawn;
-	map.tilesets = m.tilesets;
-	map.metadata = m.metadata;
-	m.forEachTile([&](const Tile& t) {
-		Tile& nt = map.getOrCreateTile(t.position());
-		nt.flags = t.flags;
-		nt.itemsMutable() = t.items();
+	map.spawn = loaded.spawn;
+	map.tilesets = loaded.tilesets;
+	map.metadata = loaded.metadata;
+	loaded.forEachTile([&](const Tile& loadedTile) {
+		Tile& tile = map.getOrCreateTile(loadedTile.position());
+		tile.flags = loadedTile.flags;
+		tile.itemsMutable() = loadedTile.items();
 	});
 	path = file;
 	m_undo.clear();
@@ -70,26 +70,26 @@ bool EditorDocument::save(const std::filesystem::path& file, std::string& error)
 	return true;
 }
 
-EditorDocument::TileState EditorDocument::capture(const Position& p) const
+EditorDocument::TileState EditorDocument::capture(const Position& position) const
 {
-	TileState s;
-	if (const Tile* t = map.getTile(p)) {
-		s.exists = true;
-		s.items = t->items();
-		s.flags = t->flags;
+	TileState state;
+	if (const Tile* tile = map.getTile(position)) {
+		state.exists = true;
+		state.items = tile->items();
+		state.flags = tile->flags;
 	}
-	return s;
+	return state;
 }
 
-void EditorDocument::apply(const Position& p, const TileState& s)
+void EditorDocument::apply(const Position& position, const TileState& state)
 {
-	if (!s.exists) {
-		map.removeTile(p);
+	if (!state.exists) {
+		map.removeTile(position);
 		return;
 	}
-	Tile& t = map.getOrCreateTile(p);
-	t.itemsMutable() = s.items;
-	t.flags = s.flags;
+	Tile& tile = map.getOrCreateTile(position);
+	tile.itemsMutable() = state.items;
+	tile.flags = state.flags;
 }
 
 void EditorDocument::begin(const std::string& label)
@@ -105,16 +105,16 @@ void EditorDocument::end()
 	if (m_depth == 0 || --m_depth > 0) {
 		return;
 	}
-	Op op = std::move(*m_current);
+	Op operation = std::move(*m_current);
 	m_current.reset();
-	for (auto& c : op.changes) {
-		c.after = capture(c.pos);
+	for (auto& change : operation.changes) {
+		change.after = capture(change.position);
 	}
-	std::erase_if(op.changes, [](const Change& c) { return c.before == c.after; });
-	if (op.changes.empty()) {
+	std::erase_if(operation.changes, [](const Change& change) { return change.before == change.after; });
+	if (operation.changes.empty()) {
 		return;
 	}
-	m_undo.push_back(std::move(op));
+	m_undo.push_back(std::move(operation));
 	if (m_undo.size() > MAX_UNDO) {
 		m_undo.erase(m_undo.begin());
 	}
@@ -124,133 +124,133 @@ void EditorDocument::end()
 
 void EditorDocument::autoBegin()
 {
-	m_autoOp = m_depth == 0;
-	if (m_autoOp) {
+	m_automaticOperation = m_depth == 0;
+	if (m_automaticOperation) {
 		begin("edit");
 	}
 }
 void EditorDocument::autoEnd()
 {
-	if (m_autoOp) {
-		m_autoOp = false;
+	if (m_automaticOperation) {
+		m_automaticOperation = false;
 		end();
 	}
 }
 
-Tile* EditorDocument::touch(const Position& p, bool create)
+Tile* EditorDocument::touch(const Position& position, bool create)
 {
-	if (!Map::isValidPosition(p)) {
+	if (!Map::isValidPosition(position)) {
 		return nullptr;
 	}
-	if (m_current && !m_touched.count(p)) {
-		m_touched[p] = m_current->changes.size();
-		m_current->changes.push_back({p, capture(p), {}});
+	if (m_current && !m_touched.count(position)) {
+		m_touched[position] = m_current->changes.size();
+		m_current->changes.push_back({position, capture(position), {}});
 	}
-	return create ? &map.getOrCreateTile(p) : map.getTile(p);
+	return create ? &map.getOrCreateTile(position) : map.getTile(position);
 }
 
-bool EditorDocument::placeItem(const Position& p, const Item& item)
+bool EditorDocument::placeItem(const Position& position, const Item& item)
 {
 	const ItemType* type = m_types.get(item.typeId);
-	if (!type || !Map::isValidPosition(p)) {
+	if (!type || !Map::isValidPosition(position)) {
 		return false;
 	}
-	if (const Tile* t = map.getTile(p)) {
-		if (t->items().size() >= MAX_ITEMS_PER_TILE) {
+	if (const Tile* tile = map.getTile(position)) {
+		if (tile->items().size() >= MAX_ITEMS_PER_TILE) {
 			return false;
 		}
-		for (auto& it : t->items()) { // do not stack the same item twice in one layer while dragging
-			const ItemType* ot = m_types.get(it.typeId);
-			if (it.typeId == item.typeId && ot && ot->kind == type->kind) {
+		for (auto& existing : tile->items()) { // do not stack the same item twice in one layer while dragging
+			const ItemType* existingType = m_types.get(existing.typeId);
+			if (existing.typeId == item.typeId && existingType && existingType->kind == type->kind) {
 				return false;
 			}
 		}
 	}
 	autoBegin();
-	touch(p, true)->addItem(item, m_types);
+	touch(position, true)->addItem(item, m_types);
 	autoEnd();
 	return true;
 }
 
-bool EditorDocument::removeTopItem(const Position& p)
+bool EditorDocument::removeTopItem(const Position& position)
 {
-	const Tile* t = map.getTile(p);
-	if (!t || t->items().empty()) {
+	const Tile* tile = map.getTile(position);
+	if (!tile || tile->items().empty()) {
 		return false;
 	}
-	return removeItemAt(p, t->items().size() - 1);
+	return removeItemAt(position, tile->items().size() - 1);
 }
 
-bool EditorDocument::removeItemAt(const Position& p, size_t index)
+bool EditorDocument::removeItemAt(const Position& position, size_t index)
 {
-	const Tile* t = map.getTile(p);
-	if (!t || index >= t->items().size()) {
+	const Tile* tile = map.getTile(position);
+	if (!tile || index >= tile->items().size()) {
 		return false;
 	}
 	autoBegin();
-	Tile* tt = touch(p, false);
-	tt->removeItem(index);
-	if (tt->items().empty() && tt->flags == 0) {
-		map.removeTile(p);
+	Tile* touched = touch(position, false);
+	touched->removeItem(index);
+	if (touched->items().empty() && touched->flags == 0) {
+		map.removeTile(position);
 	}
 	autoEnd();
 	return true;
 }
 
-bool EditorDocument::shiftItem(const Position& p, size_t index, int delta)
+bool EditorDocument::shiftItem(const Position& position, size_t index, int delta)
 {
-	Tile* t = map.getTile(p);
-	if (!t) {
+	Tile* tile = map.getTile(position);
+	if (!tile) {
 		return false;
 	}
-	Tile copy = *t;
+	Tile copy = *tile;
 	if (!copy.shiftItem(index, delta, m_types)) {
 		return false;
 	}
 	autoBegin();
-	touch(p, false)->shiftItem(index, delta, m_types);
+	touch(position, false)->shiftItem(index, delta, m_types);
 	autoEnd();
 	return true;
 }
 
-bool EditorDocument::replaceItem(const Position& p, size_t index, const Item& item)
+bool EditorDocument::replaceItem(const Position& position, size_t index, const Item& item)
 {
-	const Tile* t = map.getTile(p);
-	if (!t || index >= t->items().size() || t->items()[index].typeId != item.typeId) {
+	const Tile* tile = map.getTile(position);
+	if (!tile || index >= tile->items().size() || tile->items()[index].typeId != item.typeId) {
 		return false;
 	}
-	if (t->items()[index] == item) {
+	if (tile->items()[index] == item) {
 		return false;
 	}
 	autoBegin();
-	touch(p, false)->itemsMutable()[index] = item;
+	touch(position, false)->itemsMutable()[index] = item;
 	autoEnd();
 	return true;
 }
 
-bool EditorDocument::setFlags(const Position& p, uint8_t flags)
+bool EditorDocument::setFlags(const Position& position, uint8_t flags)
 {
-	if (!Map::isValidPosition(p)) {
+	if (!Map::isValidPosition(position)) {
 		return false;
 	}
-	const Tile* t = map.getTile(p);
-	if ((t ? t->flags : 0) == flags) {
+	const Tile* tile = map.getTile(position);
+	if ((tile ? tile->flags : 0) == flags) {
 		return false;
 	}
 	autoBegin();
-	touch(p, true)->flags = flags;
+	touch(position, true)->flags = flags;
 	autoEnd();
 	return true;
 }
 
-bool EditorDocument::clearTile(const Position& p)
+bool EditorDocument::clearTile(const Position& position)
 {
-	if (!map.getTile(p)) {
+	if (!map.getTile(position)) {
 		return false;
 	}
 	autoBegin();
-	touch(p, false);
-	map.removeTile(p);
+	touch(position, false);
+	map.removeTile(position);
 	autoEnd();
 	return true;
 }
@@ -268,12 +268,12 @@ bool EditorDocument::undo()
 	if (m_undo.empty() || m_depth) {
 		return false;
 	}
-	Op op = std::move(m_undo.back());
+	Op operation = std::move(m_undo.back());
 	m_undo.pop_back();
-	for (auto it = op.changes.rbegin(); it != op.changes.rend(); ++it) {
-		apply(it->pos, it->before);
+	for (auto reverseChange = operation.changes.rbegin(); reverseChange != operation.changes.rend(); ++reverseChange) {
+		apply(reverseChange->position, reverseChange->before);
 	}
-	m_redo.push_back(std::move(op));
+	m_redo.push_back(std::move(operation));
 	dirty = true;
 	return true;
 }
@@ -283,55 +283,55 @@ bool EditorDocument::redo()
 	if (m_redo.empty() || m_depth) {
 		return false;
 	}
-	Op op = std::move(m_redo.back());
+	Op operation = std::move(m_redo.back());
 	m_redo.pop_back();
-	for (auto& c : op.changes) {
-		apply(c.pos, c.after);
+	for (auto& change : operation.changes) {
+		apply(change.position, change.after);
 	}
-	m_undo.push_back(std::move(op));
+	m_undo.push_back(std::move(operation));
 	dirty = true;
 	return true;
 }
 
-void EditorDocument::copy(int x0, int y0, int x1, int y1, int z)
+void EditorDocument::copy(int minX, int minY, int maxX, int maxY, int z)
 {
 	m_clipboard.clear();
-	if (x0 > x1) {
-		std::swap(x0, x1);
+	if (minX > maxX) {
+		std::swap(minX, maxX);
 	}
-	if (y0 > y1) {
-		std::swap(y0, y1);
+	if (minY > maxY) {
+		std::swap(minY, maxY);
 	}
-	for (int x = std::max(0, x0); x <= x1; ++x) {
-		for (int y = std::max(0, y0); y <= y1; ++y) {
-			if (const Tile* t = map.getTile({uint16_t(x), uint16_t(y), uint8_t(z)})) {
-				m_clipboard.push_back({x - x0, y - y0, t->items(), t->flags});
+	for (int x = std::max(0, minX); x <= maxX; ++x) {
+		for (int y = std::max(0, minY); y <= maxY; ++y) {
+			if (const Tile* tile = map.getTile({uint16_t(x), uint16_t(y), uint8_t(z)})) {
+				m_clipboard.push_back({x - minX, y - minY, tile->items(), tile->flags});
 			}
 		}
 	}
 }
 
-void EditorDocument::erase(int x0, int y0, int x1, int y1, int z)
+void EditorDocument::erase(int minX, int minY, int maxX, int maxY, int z)
 {
-	if (x0 > x1) {
-		std::swap(x0, x1);
+	if (minX > maxX) {
+		std::swap(minX, maxX);
 	}
-	if (y0 > y1) {
-		std::swap(y0, y1);
+	if (minY > maxY) {
+		std::swap(minY, maxY);
 	}
 	begin("delete");
-	for (int x = std::max(0, x0); x <= x1; ++x) {
-		for (int y = std::max(0, y0); y <= y1; ++y) {
+	for (int x = std::max(0, minX); x <= maxX; ++x) {
+		for (int y = std::max(0, minY); y <= maxY; ++y) {
 			clearTile({uint16_t(x), uint16_t(y), uint8_t(z)});
 		}
 	}
 	end();
 }
 
-void EditorDocument::cut(int x0, int y0, int x1, int y1, int z)
+void EditorDocument::cut(int minX, int minY, int maxX, int maxY, int z)
 {
-	copy(x0, y0, x1, y1, z);
-	erase(x0, y0, x1, y1, z);
+	copy(minX, minY, maxX, maxY, z);
+	erase(minX, minY, maxX, maxY, z);
 }
 
 void EditorDocument::paste(const Position& at)
@@ -340,18 +340,18 @@ void EditorDocument::paste(const Position& at)
 		return;
 	}
 	begin("paste");
-	for (auto& c : m_clipboard) {
-		const int x = at.x + c.dx, y = at.y + c.dy;
+	for (auto& clipTile : m_clipboard) {
+		const int x = at.x + clipTile.deltaX, y = at.y + clipTile.deltaY;
 		if (x > 0xFFFF || y > 0xFFFF) {
 			continue;
 		}
-		const Position p{uint16_t(x), uint16_t(y), at.z};
-		if (!Map::isValidPosition(p)) {
+		const Position position{uint16_t(x), uint16_t(y), at.z};
+		if (!Map::isValidPosition(position)) {
 			continue;
 		}
-		Tile* t = touch(p, true);
-		t->itemsMutable() = c.items;
-		t->flags = c.flags;
+		Tile* tile = touch(position, true);
+		tile->itemsMutable() = clipTile.items;
+		tile->flags = clipTile.flags;
 	}
 	end();
 }
@@ -360,27 +360,28 @@ std::vector<std::string> EditorDocument::validate() const
 {
 	std::vector<std::string> out;
 	bool spawnOk = false;
-	if (const Tile* s = map.getTile(map.spawn)) {
-		spawnOk = s->isWalkable(m_types);
+	if (const Tile* tile = map.getTile(map.spawn)) {
+		spawnOk = tile->isWalkable(m_types);
 	}
 	if (!spawnOk) {
 		out.push_back("Spawn " + map.spawn.str() + " is not walkable");
 	}
-	map.forEachTile([&](const Tile& t) {
+	map.forEachTile([&](const Tile& tile) {
 		// tiles without ground (floating decorations) are allowed
-		for (auto& it : t.items()) {
-			if (!m_types.get(it.typeId)) {
-				out.push_back(t.position().str() + ": unknown item " + std::to_string(it.typeId));
+		for (auto& item : tile.items()) {
+			if (!m_types.get(item.typeId)) {
+				out.push_back(tile.position().str() + ": unknown item " + std::to_string(item.typeId));
 			}
-			if (!it.transition) {
+			if (!item.transition) {
 				continue;
 			}
-			const Tile* d = map.getTile(it.transition->dest);
-			if (!d || !d->isWalkable(m_types)) {
-				out.push_back(t.position().str() + ": transition target " + it.transition->dest.str() +
+			const Tile* destinationTile = map.getTile(item.transition->destination);
+			if (!destinationTile || !destinationTile->isWalkable(m_types)) {
+				out.push_back(tile.position().str() + ": transition target " + item.transition->destination.str() +
 				              " is not walkable");
-			} else if (d->transitionItem() && transitionTriggersOnStep(d->transitionItem()->transition->type)) {
-				out.push_back(t.position().str() + ": transition target " + it.transition->dest.str() +
+			} else if (destinationTile->transitionItem() &&
+			           transitionTriggersOnStep(destinationTile->transitionItem()->transition->type)) {
+				out.push_back(tile.position().str() + ": transition target " + item.transition->destination.str() +
 				              " is itself a transition (loop)");
 			}
 		}

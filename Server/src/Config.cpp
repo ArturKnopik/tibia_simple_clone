@@ -10,10 +10,10 @@ namespace g2d {
 namespace {
 
 template <class T>
-T number(const sol::state& lua, const char* key, T fallback, T lo, T hi)
+T number(const sol::state& lua, const char* key, T fallback, T minimum, T maximum)
 {
 	const sol::optional<double> value = lua[key];
-	return value ? T(std::clamp(*value, double(lo), double(hi))) : fallback;
+	return value ? T(std::clamp(*value, double(minimum), double(maximum))) : fallback;
 }
 
 std::string text(const sol::state& lua, const char* key, const std::string& fallback)
@@ -70,31 +70,31 @@ bool ServerConfig::load(const std::filesystem::path& file, std::string& error)
 	const sol::protected_function_result result =
 	    lua.safe_script_file(file.string(), sol::script_pass_on_error, sol::load_mode::text);
 	if (!result.valid()) {
-		const sol::error e = result;
-		error = "config " + file.string() + ": " + e.what();
+		const sol::error luaError = result;
+		error = "config " + file.string() + ": " + luaError.what();
 		return false;
 	}
 	try {
 		bindAddress = text(lua, "bindAddress", bindAddress);
 		port = number<uint16_t>(lua, "port", port, 0, 65535);
 		accountsFile = text(lua, "accountsFile", accountsFile);
-		playersDir = text(lua, "playersDir", playersDir);
+		playersDirectory = text(lua, "playersDirectory", playersDirectory);
 		itemsFile = text(lua, "itemsFile", itemsFile);
 		assetsFile = text(lua, "assetsFile", assetsFile);
 		map = text(lua, "map", map);
-		luaDir = text(lua, "luaDir", luaDir);
+		luaDirectory = text(lua, "luaDirectory", luaDirectory);
 		spawnMonsters = flag(lua, "spawnMonsters", spawnMonsters);
 		allowInsecureRemote = flag(lua, "allowInsecureRemote", allowInsecureRemote);
-		playerStepMs = number(lua, "playerStepMs", playerStepMs, 50, 2000);
-		idleTimeoutSec = number(lua, "idleTimeoutSec", idleTimeoutSec, 5, 86400);
+		playerStepMilliseconds = number(lua, "playerStepMilliseconds", playerStepMilliseconds, 50, 2000);
+		idleTimeoutSeconds = number(lua, "idleTimeoutSeconds", idleTimeoutSeconds, 5, 86400);
 		maxPlayers = number(lua, "maxPlayers", maxPlayers, 1, 100000);
 		maxLoginAttempts = number(lua, "maxLoginAttempts", maxLoginAttempts, 1, 100);
-		chunkUnloadDelaySec = number(lua, "chunkUnloadDelaySec", chunkUnloadDelaySec, 1, 86400);
+		chunkUnloadDelaySeconds = number(lua, "chunkUnloadDelaySeconds", chunkUnloadDelaySeconds, 1, 86400);
 		monsterLeashDistance = number(lua, "monsterLeashDistance", monsterLeashDistance, 1, 1000);
 		readStarterItems(lua, starterItems);
 		readEffects(lua, effects);
-	} catch (const std::exception& e) {
-		error = "config " + file.string() + ": " + e.what();
+	} catch (const std::exception& exception) {
+		error = "config " + file.string() + ": " + exception.what();
 		return false;
 	}
 	return true;

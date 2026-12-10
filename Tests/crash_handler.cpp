@@ -7,35 +7,35 @@
 #include <dbghelp.h>
 #pragma comment(lib, "dbghelp.lib")
 
-static LONG WINAPI onException(EXCEPTION_POINTERS* ep)
+static LONG WINAPI onException(EXCEPTION_POINTERS* exceptionPointers)
 {
-	if (ep->ExceptionRecord->ExceptionCode != EXCEPTION_ACCESS_VIOLATION) {
+	if (exceptionPointers->ExceptionRecord->ExceptionCode != EXCEPTION_ACCESS_VIOLATION) {
 		return EXCEPTION_CONTINUE_SEARCH;
 	}
 	HANDLE proc = GetCurrentProcess();
 	SymInitialize(proc, nullptr, TRUE);
-	CONTEXT ctx = *ep->ContextRecord;
-	STACKFRAME64 f{};
-	f.AddrPC.Offset = ctx.Rip;
-	f.AddrPC.Mode = AddrModeFlat;
-	f.AddrFrame.Offset = ctx.Rbp;
-	f.AddrFrame.Mode = AddrModeFlat;
-	f.AddrStack.Offset = ctx.Rsp;
-	f.AddrStack.Mode = AddrModeFlat;
+	CONTEXT context = *exceptionPointers->ContextRecord;
+	STACKFRAME64 stackFrame{};
+	stackFrame.AddrPC.Offset = context.Rip;
+	stackFrame.AddrPC.Mode = AddrModeFlat;
+	stackFrame.AddrFrame.Offset = context.Rbp;
+	stackFrame.AddrFrame.Mode = AddrModeFlat;
+	stackFrame.AddrStack.Offset = context.Rsp;
+	stackFrame.AddrStack.Mode = AddrModeFlat;
 	fprintf(stderr, "ACCESS VIOLATION stack:\n");
-	for (int i = 0; i < 40 && StackWalk64(IMAGE_FILE_MACHINE_AMD64, proc, GetCurrentThread(), &f, &ctx, nullptr,
-	                                      SymFunctionTableAccess64, SymGetModuleBase64, nullptr);
+	for (int i = 0; i < 40 && StackWalk64(IMAGE_FILE_MACHINE_AMD64, proc, GetCurrentThread(), &stackFrame, &context,
+	                                      nullptr, SymFunctionTableAccess64, SymGetModuleBase64, nullptr);
 	     ++i) {
-		char buf[sizeof(SYMBOL_INFO) + 256]{};
-		auto* sym = reinterpret_cast<SYMBOL_INFO*>(buf);
-		sym->SizeOfStruct = sizeof(SYMBOL_INFO);
-		sym->MaxNameLen = 255;
-		DWORD64 d = 0;
+		char buffer[sizeof(SYMBOL_INFO) + 256]{};
+		auto* symbol = reinterpret_cast<SYMBOL_INFO*>(buffer);
+		symbol->SizeOfStruct = sizeof(SYMBOL_INFO);
+		symbol->MaxNameLen = 255;
+		DWORD64 symbolDisplacement = 0;
 		IMAGEHLP_LINE64 line{sizeof(line)};
-		DWORD ld = 0;
-		const bool hasSym = SymFromAddr(proc, f.AddrPC.Offset, &d, sym);
-		const bool hasLine = SymGetLineFromAddr64(proc, f.AddrPC.Offset, &ld, &line);
-		fprintf(stderr, "  %s  %s:%lu\n", hasSym ? sym->Name : "?", hasLine ? line.FileName : "",
+		DWORD lineDisplacement = 0;
+		const bool hasSym = SymFromAddr(proc, stackFrame.AddrPC.Offset, &symbolDisplacement, symbol);
+		const bool hasLine = SymGetLineFromAddr64(proc, stackFrame.AddrPC.Offset, &lineDisplacement, &line);
+		fprintf(stderr, "  %s  %s:%lu\n", hasSym ? symbol->Name : "?", hasLine ? line.FileName : "",
 		        hasLine ? line.LineNumber : 0);
 	}
 	fflush(stderr);

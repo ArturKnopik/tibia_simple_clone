@@ -18,7 +18,7 @@ public:
 	std::function<std::string(float)> format; // default: the number with up to 2 decimals
 	void setValue(float value);               // clamped and snapped, no callback
 	float value() const { return m_value; }
-	void onDraw(const DrawContext& ctx) const override;
+	void onDraw(const DrawContext& context) const override;
 	void onMousePress(sf::Vector2f local, sf::Mouse::Button button) override;
 	void onMouseDrag(sf::Vector2f local) override;
 	bool onMouseWheel(float delta) override;

@@ -18,6 +18,6 @@ struct PathOptions
 // Returns the directions to walk (empty when already at a goal or no path exists).
 std::vector<Direction> findPath(const Position& from, const Position& heuristicTarget,
                                 const std::function<bool(const Position&)>& isGoal,
-                                const std::function<bool(const Position&)>& passable, PathOptions opts = {});
+                                const std::function<bool(const Position&)>& passable, PathOptions options = {});
 
 } // namespace g2d

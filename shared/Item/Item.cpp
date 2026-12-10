@@ -6,12 +6,12 @@ namespace g2d {
 
 static const char* kTransitionNames[] = {"none", "stairs", "ladder", "teleport", "floorchange"};
 
-const char* transitionTypeName(TransitionType t) { return kTransitionNames[static_cast<int>(t)]; }
+const char* transitionTypeName(TransitionType type) { return kTransitionNames[static_cast<int>(type)]; }
 
-bool parseTransitionType(const std::string& s, TransitionType& out)
+bool parseTransitionType(const std::string& text, TransitionType& out)
 {
 	for (int i = 0; i < int(std::size(kTransitionNames)); ++i) {
-		if (s == kTransitionNames[i]) {
+		if (text == kTransitionNames[i]) {
 			out = static_cast<TransitionType>(i);
 			return true;
 		}

@@ -108,12 +108,12 @@ void ChatWindow::showHistory(bool shown)
 	}
 }
 
-void ChatWindow::onUpdate(float dt)
+void ChatWindow::onUpdate(float deltaSeconds)
 {
 	if (m_pinned) {
 		return;
 	}
-	m_idleSeconds = m_input->hasFocus() ? 0.f : m_idleSeconds + dt;
+	m_idleSeconds = m_input->hasFocus() ? 0.f : m_idleSeconds + deltaSeconds;
 	const bool active = m_idleSeconds < IDLE_HIDE_SECONDS;
 	if (active != m_historyShown) {
 		showHistory(active);

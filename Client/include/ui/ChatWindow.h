@@ -32,7 +32,7 @@ public:
 	bool isPinned() const { return m_pinned; }
 	bool isHistoryShown() const { return m_historyShown; }
 
-	void onUpdate(float dt) override;
+	void onUpdate(float deltaSeconds) override;
 
 private:
 	void submit(gui::TextBox& box);

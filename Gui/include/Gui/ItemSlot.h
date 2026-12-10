@@ -48,9 +48,10 @@ public:
 	std::function<void(ItemSlot& slot)> onUse;
 
 	// Draws an icon with its stack size (count > 1) into `bounds`; used for slots and drag previews.
-	static void drawItem(const DrawContext& ctx, const IconDrawer& drawer, const SlotItem& item, sf::FloatRect bounds);
+	static void drawItem(const DrawContext& context, const IconDrawer& drawer, const SlotItem& item,
+	                     sf::FloatRect bounds);
 
-	void onDraw(const DrawContext& ctx) const override;
+	void onDraw(const DrawContext& context) const override;
 	void onMousePress(sf::Vector2f local, sf::Mouse::Button button) override;
 	void onMouseDrag(sf::Vector2f local) override;
 	void onMouseRelease(sf::Vector2f local, sf::Mouse::Button button, bool inside) override;

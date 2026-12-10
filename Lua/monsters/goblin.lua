@@ -3,7 +3,7 @@ local monster = MonsterType("Goblin")
 monster:register{
     outfit = "goblin",
     health = 60,
-    stepMs = 600,
+    stepMilliseconds = 600,
     attack = {min = 4, max = 14, interval = 2000},
     armor = 2,
     defense = 5,

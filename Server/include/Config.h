@@ -33,24 +33,24 @@ struct ServerConfig
 	std::string bindAddress = "127.0.0.1";
 	uint16_t port = 7171;
 	std::string accountsFile = "Data/accounts.txt";
-	std::string playersDir = "Data/players";
+	std::string playersDirectory = "Data/players";
 	std::string itemsFile = "Data/items.json";   // item appearance (asset)
 	std::string assetsFile = "Data/assets.json"; // outfits, effects, missiles (asset)
 	std::string map = "Maps/world.json";         // the whole world is one map
-	std::string luaDir = "Lua";
+	std::string luaDirectory = "Lua";
 	bool spawnMonsters = true;
 	bool allowInsecureRemote = false; // accept non-loopback clients without TLS
-	int playerStepMs = 300;
-	int idleTimeoutSec = 120;
+	int playerStepMilliseconds = 300;
+	int idleTimeoutSeconds = 120;
 	int maxPlayers = 500;
 	int maxLoginAttempts = 3;
 	std::vector<StarterItem> starterItems;
-	int chunkUnloadDelaySec = 60;  // a chunk away from every player is freed after this time (permanent ones never)
-	int monsterLeashDistance = 50; // a monster further than this from its spawn is teleported back to it
+	int chunkUnloadDelaySeconds = 60; // a chunk away from every player is freed after this time (permanent ones never)
+	int monsterLeashDistance = 50;    // a monster further than this from its spawn is teleported back to it
 	EngineEffects effects;
 
 	std::filesystem::path root; // data root all relative paths are resolved against
-	std::filesystem::path resolve(const std::string& rel) const { return root / rel; }
+	std::filesystem::path resolve(const std::string& relativePath) const { return root / relativePath; }
 
 	bool load(const std::filesystem::path& file, std::string& error);
 };

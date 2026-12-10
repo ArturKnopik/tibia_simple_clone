@@ -22,7 +22,7 @@ public:
 	const std::deque<Line>& lines() const { return m_lines; }
 	int scroll() const { return m_scroll; } // lines scrolled back from the newest
 	bool onMouseWheel(float delta) override;
-	void onDraw(const DrawContext& ctx) const override;
+	void onDraw(const DrawContext& context) const override;
 
 private:
 	struct Row

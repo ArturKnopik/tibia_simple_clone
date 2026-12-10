@@ -23,16 +23,18 @@ sf::Color Button::fillColor(const Theme& theme) const
 	return theme.button;
 }
 
-void Button::onDraw(const DrawContext& ctx) const
+void Button::onDraw(const DrawContext& context) const
 {
-	const Theme& th = ctx.theme;
+	const Theme& theme = context.theme;
 	const bool down = isPressed() && isHovered();
-	sf::FloatRect r = globalBounds();
-	drawBevel(ctx.target, r, fillColor(th), down ? th.dark : th.light, down ? th.light : th.dark);
+	sf::FloatRect rectangle = globalBounds();
+	drawBevel(context.target, rectangle, fillColor(theme), down ? theme.dark : theme.light,
+	          down ? theme.light : theme.dark);
 	if (down) {
-		r.position += {1.f, 1.f};
+		rectangle.position += {1.f, 1.f};
 	}
-	drawStringIn(ctx.target, th, m_text, r, th.textSize, isEnabled() ? th.text : th.textDisabled, Align::Center);
+	drawStringIn(context.target, theme, m_text, rectangle, theme.textSize,
+	             isEnabled() ? theme.text : theme.textDisabled, Align::Center);
 }
 
 void Button::onMouseRelease(sf::Vector2f, sf::Mouse::Button button, bool inside)

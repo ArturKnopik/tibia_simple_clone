@@ -16,8 +16,8 @@ sf::Vector2f anchorFactor(Anchor anchor)
 
 sf::Vector2f anchoredPosition(Anchor anchor, sf::Vector2f offset, sf::Vector2f parentSize, sf::Vector2f size)
 {
-	const sf::Vector2f f = anchorFactor(anchor);
-	return {f.x * (parentSize.x - size.x) + offset.x, f.y * (parentSize.y - size.y) + offset.y};
+	const sf::Vector2f factor = anchorFactor(anchor);
+	return {factor.x * (parentSize.x - size.x) + offset.x, factor.y * (parentSize.y - size.y) + offset.y};
 }
 
 } // namespace
@@ -45,8 +45,8 @@ Widget* Widget::find(std::string_view id)
 	if (m_id == id) {
 		return this;
 	}
-	for (auto& c : m_children) {
-		if (Widget* hit = c->find(id)) {
+	for (auto& child : m_children) {
+		if (Widget* hit = child->find(id)) {
 			return hit;
 		}
 	}
@@ -56,16 +56,17 @@ Widget* Widget::find(std::string_view id)
 void Widget::setGui(Gui* gui)
 {
 	m_gui = gui;
-	for (auto& c : m_children) {
-		c->setGui(gui);
+	for (auto& child : m_children) {
+		child->setGui(gui);
 	}
 }
 
 void Widget::remove(Widget& child)
 {
-	auto it = std::find_if(m_children.begin(), m_children.end(), [&](const auto& c) { return c.get() == &child; });
-	if (it != m_children.end()) {
-		m_children.erase(it);
+	auto found =
+	    std::find_if(m_children.begin(), m_children.end(), [&](const auto& owned) { return owned.get() == &child; });
+	if (found != m_children.end()) {
+		m_children.erase(found);
 	}
 }
 
@@ -82,9 +83,9 @@ void Widget::bringToFront()
 		return;
 	}
 	auto& siblings = m_parent->m_children;
-	auto it = std::find_if(siblings.begin(), siblings.end(), [&](const auto& c) { return c.get() == this; });
-	if (it != siblings.end()) {
-		std::rotate(it, it + 1, siblings.end());
+	auto found = std::find_if(siblings.begin(), siblings.end(), [&](const auto& child) { return child.get() == this; });
+	if (found != siblings.end()) {
+		std::rotate(found, found + 1, siblings.end());
 	}
 }
 
@@ -130,30 +131,30 @@ void Widget::layout(sf::Vector2f parentSize)
 		m_position = anchoredPosition(m_anchor->first, m_anchor->second, parentSize, m_size);
 	}
 	onLayout(parentSize);
-	for (auto& c : m_children) {
-		c->layout(m_size);
+	for (auto& child : m_children) {
+		child->layout(m_size);
 	}
 }
 
-void Widget::update(float dt)
+void Widget::update(float deltaSeconds)
 {
 	if (!m_visible) {
 		return;
 	}
-	onUpdate(dt);
-	for (auto& c : m_children) {
-		c->update(dt);
+	onUpdate(deltaSeconds);
+	for (auto& child : m_children) {
+		child->update(deltaSeconds);
 	}
 }
 
-void Widget::draw(const DrawContext& ctx) const
+void Widget::draw(const DrawContext& context) const
 {
 	if (!m_visible) {
 		return;
 	}
-	onDraw(ctx);
-	for (auto& c : m_children) {
-		c->draw(ctx);
+	onDraw(context);
+	for (auto& child : m_children) {
+		child->draw(context);
 	}
 }
 
@@ -162,8 +163,8 @@ Widget* Widget::hitTest(sf::Vector2f global)
 	if (!m_visible) {
 		return nullptr;
 	}
-	for (auto it = m_children.rbegin(); it != m_children.rend(); ++it) {
-		if (Widget* hit = (*it)->hitTest(global)) {
+	for (auto reverseChild = m_children.rbegin(); reverseChild != m_children.rend(); ++reverseChild) {
+		if (Widget* hit = (*reverseChild)->hitTest(global)) {
 			return hit;
 		}
 	}
@@ -181,8 +182,8 @@ void Widget::collectFocusable(std::vector<Widget*>& out)
 	if (isFocusable()) {
 		out.push_back(this);
 	}
-	for (auto& c : m_children) {
-		c->collectFocusable(out);
+	for (auto& child : m_children) {
+		child->collectFocusable(out);
 	}
 }
 
