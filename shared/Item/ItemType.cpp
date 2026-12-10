@@ -12,12 +12,12 @@ using json = nlohmann::json;
 
 static const char* kKindNames[] = {"ground", "border", "bottom", "common", "top"};
 
-const char* itemKindName(ItemKind k) { return kKindNames[static_cast<int>(k)]; }
+const char* itemKindName(ItemKind kind) { return kKindNames[static_cast<int>(kind)]; }
 
-bool parseItemKind(const std::string& s, ItemKind& out)
+bool parseItemKind(const std::string& text, ItemKind& out)
 {
 	for (int i = 0; i < ITEM_KIND_COUNT; ++i) {
-		if (s == kKindNames[i]) {
+		if (text == kKindNames[i]) {
 			out = static_cast<ItemKind>(i);
 			return true;
 		}
@@ -25,48 +25,49 @@ bool parseItemKind(const std::string& s, ItemKind& out)
 	return false;
 }
 
-uint32_t fnv1a(const void* data, size_t len, uint32_t h)
+uint32_t fnv1a(const void* data, size_t length, uint32_t hash)
 {
-	auto* p = static_cast<const uint8_t*>(data);
-	for (size_t i = 0; i < len; ++i) {
-		h ^= p[i];
-		h *= 16777619u;
+	auto* bytes = static_cast<const uint8_t*>(data);
+	for (size_t i = 0; i < length; ++i) {
+		hash ^= bytes[i];
+		hash *= 16777619u;
 	}
-	return h;
+	return hash;
 }
 
 namespace {
 
-void readSprite(const json& it, SpriteRef& sprite)
+void readSprite(const json& itemJson, SpriteRef& sprite)
 {
-	sprite.sheet = it.value("sheet", "");
-	sprite.index = it.value("sprite", 0);
-	sprite.frames = std::max(1, it.value("frames", 1));
-	sprite.frameMs = std::max(16, it.value("frameMs", 250));
-	sprite.width = std::clamp(it.value("width", 1), 1, 4);
-	sprite.height = std::clamp(it.value("height", 1), 1, 4);
+	sprite.sheet = itemJson.value("sheet", "");
+	sprite.index = itemJson.value("sprite", 0);
+	sprite.frames = std::max(1, itemJson.value("frames", 1));
+	sprite.frameMilliseconds = std::max(16, itemJson.value("frameMs", 250));
+	sprite.width = std::clamp(itemJson.value("width", 1), 1, 4);
+	sprite.height = std::clamp(itemJson.value("height", 1), 1, 4);
 }
 
-bool parseItemType(const json& it, uint16_t defaultMaxStack, ItemType& t, std::string& error)
+bool parseItemType(const json& itemJson, uint16_t defaultMaxStack, ItemType& itemType, std::string& error)
 {
-	t.id = it.at("id").get<uint16_t>();
-	if (t.id == 0) {
+	itemType.id = itemJson.at("id").get<uint16_t>();
+	if (itemType.id == 0) {
 		error = "item id 0 is reserved";
 		return false;
 	}
-	t.name = it.value("name", "");
-	if (!parseItemKind(it.value("kind", "common"), t.kind)) {
-		error = "bad kind for item " + std::to_string(t.id);
+	itemType.name = itemJson.value("name", "");
+	if (!parseItemKind(itemJson.value("kind", "common"), itemType.kind)) {
+		error = "bad kind for item " + std::to_string(itemType.id);
 		return false;
 	}
-	readSprite(it, t.sprite);
-	t.blocking = it.value("blocking", false);
-	t.movable = it.value("movable", false);
-	t.stackable = it.value("stackable", false);
-	t.maxStack = t.stackable ? uint16_t(std::clamp(it.value("maxStack", int(defaultMaxStack)), 1, int(UINT16_MAX)))
-	                         : uint16_t(1);
-	t.elevation = it.value("elevation", 0);
-	t.description = it.value("description", "");
+	readSprite(itemJson, itemType.sprite);
+	itemType.blocking = itemJson.value("blocking", false);
+	itemType.movable = itemJson.value("movable", false);
+	itemType.stackable = itemJson.value("stackable", false);
+	itemType.maxStack = itemType.stackable
+	                        ? uint16_t(std::clamp(itemJson.value("maxStack", int(defaultMaxStack)), 1, int(UINT16_MAX)))
+	                        : uint16_t(1);
+	itemType.elevation = itemJson.value("elevation", 0);
+	itemType.description = itemJson.value("description", "");
 	return true;
 }
 
@@ -74,101 +75,101 @@ bool parseItemType(const json& it, uint16_t defaultMaxStack, ItemType& t, std::s
 
 bool ItemTypes::load(const std::filesystem::path& mainFile, std::string& error)
 {
-	std::vector<JsonDocument> docs;
-	if (!loadJsonManifest(mainFile, docs, error)) {
+	std::vector<JsonDocument> documents;
+	if (!loadJsonManifest(mainFile, documents, error)) {
 		return false;
 	}
 	m_typesById.clear();
 	sheets.clear();
 	files.clear();
 	m_hash = 2166136261u;
-	const JsonDocument* current = &docs.front();
+	const JsonDocument* current = &documents.front();
 	try {
-		const json& main = docs.front().json;
+		const json& main = documents.front().json;
 		tileSize = main.value("tileSize", 32);
 		defaultMaxStack =
 		    uint16_t(std::clamp(main.value("defaultMaxStack", int(DEFAULT_MAX_STACK)), 1, int(UINT16_MAX)));
-		for (const auto& [k, v] : main.at("sheets").items()) {
-			sheets[k] = v.get<std::string>();
+		for (const auto& [sheetName, sheetFile] : main.at("sheets").items()) {
+			sheets[sheetName] = sheetFile.get<std::string>();
 		}
-		for (const auto& doc : docs) {
-			current = &doc;
-			if (!doc.file.empty()) {
-				files.push_back(doc.file);
+		for (const auto& document : documents) {
+			current = &document;
+			if (!document.file.empty()) {
+				files.push_back(document.file);
 			}
-			if (!loadDocument(doc, error)) {
+			if (!loadDocument(document, error)) {
 				return false;
 			}
-			m_hash = fnv1a(doc.text.data(), doc.text.size(), m_hash);
+			m_hash = fnv1a(document.text.data(), document.text.size(), m_hash);
 		}
-	} catch (const std::exception& e) {
-		error = current->path.string() + ": " + e.what();
+	} catch (const std::exception& exception) {
+		error = current->path.string() + ": " + exception.what();
 		return false;
 	}
 	return true;
 }
 
-bool ItemTypes::loadDocument(const JsonDocument& doc, std::string& error)
+bool ItemTypes::loadDocument(const JsonDocument& document, std::string& error)
 {
-	for (const json* it : jsonElements(doc, "items")) {
-		ItemType t;
-		if (!parseItemType(*it, defaultMaxStack, t, error)) {
-			error = doc.path.string() + ": " + error;
+	for (const json* itemJson : jsonElements(document, "items")) {
+		ItemType itemType;
+		if (!parseItemType(*itemJson, defaultMaxStack, itemType, error)) {
+			error = document.path.string() + ": " + error;
 			return false;
 		}
-		if (!t.sprite.sheet.empty() && !sheets.count(t.sprite.sheet)) {
-			error = doc.path.string() + ": unknown sheet for item " + std::to_string(t.id);
+		if (!itemType.sprite.sheet.empty() && !sheets.count(itemType.sprite.sheet)) {
+			error = document.path.string() + ": unknown sheet for item " + std::to_string(itemType.id);
 			return false;
 		}
-		if (const ItemType* other = get(t.id)) {
-			error = doc.path.string() + ": duplicate item id " + std::to_string(t.id) + " (also in " +
+		if (const ItemType* other = get(itemType.id)) {
+			error = document.path.string() + ": duplicate item id " + std::to_string(itemType.id) + " (also in " +
 			        (other->file.empty() ? "items.json" : other->file) + ")";
 			return false;
 		}
-		t.file = doc.file;
-		add(t);
+		itemType.file = document.file;
+		add(itemType);
 	}
 	return true;
 }
 
 namespace {
 
-nlohmann::ordered_json itemToJson(const ItemType& t, uint16_t defaultMaxStack)
+nlohmann::ordered_json itemToJson(const ItemType& itemType, uint16_t defaultMaxStack)
 {
-	nlohmann::ordered_json it = {{"id", t.id},
-	                             {"name", t.name},
-	                             {"kind", itemKindName(t.kind)},
-	                             {"sheet", t.sprite.sheet},
-	                             {"sprite", t.sprite.index}};
-	if (t.sprite.frames > 1) {
-		it["frames"] = t.sprite.frames;
-		it["frameMs"] = t.sprite.frameMs;
+	nlohmann::ordered_json itemJson = {{"id", itemType.id},
+	                                   {"name", itemType.name},
+	                                   {"kind", itemKindName(itemType.kind)},
+	                                   {"sheet", itemType.sprite.sheet},
+	                                   {"sprite", itemType.sprite.index}};
+	if (itemType.sprite.frames > 1) {
+		itemJson["frames"] = itemType.sprite.frames;
+		itemJson["frameMs"] = itemType.sprite.frameMilliseconds;
 	}
-	if (t.sprite.width > 1) {
-		it["width"] = t.sprite.width;
+	if (itemType.sprite.width > 1) {
+		itemJson["width"] = itemType.sprite.width;
 	}
-	if (t.sprite.height > 1) {
-		it["height"] = t.sprite.height;
+	if (itemType.sprite.height > 1) {
+		itemJson["height"] = itemType.sprite.height;
 	}
-	if (t.blocking) {
-		it["blocking"] = true;
+	if (itemType.blocking) {
+		itemJson["blocking"] = true;
 	}
-	if (t.movable) {
-		it["movable"] = true;
+	if (itemType.movable) {
+		itemJson["movable"] = true;
 	}
-	if (t.stackable) {
-		it["stackable"] = true;
-		if (t.maxStack != defaultMaxStack) {
-			it["maxStack"] = t.maxStack;
+	if (itemType.stackable) {
+		itemJson["stackable"] = true;
+		if (itemType.maxStack != defaultMaxStack) {
+			itemJson["maxStack"] = itemType.maxStack;
 		}
 	}
-	if (t.elevation) {
-		it["elevation"] = t.elevation;
+	if (itemType.elevation) {
+		itemJson["elevation"] = itemType.elevation;
 	}
-	if (!t.description.empty()) {
-		it["description"] = t.description;
+	if (!itemType.description.empty()) {
+		itemJson["description"] = itemType.description;
 	}
-	return it;
+	return itemJson;
 }
 
 } // namespace
@@ -178,24 +179,24 @@ bool ItemTypes::save(const std::filesystem::path& mainFile) const
 	// group by file; files of new types (not listed yet) are appended to the list
 	std::vector<std::string> order = files;
 	std::map<std::string, nlohmann::ordered_json> byFile;
-	for (const auto& f : files) {
-		byFile[f] = nlohmann::ordered_json::array();
+	for (const auto& file : files) {
+		byFile[file] = nlohmann::ordered_json::array();
 	}
 	nlohmann::ordered_json inlineItems = nlohmann::ordered_json::array();
-	for (const ItemType* t : all()) {
-		if (t->file.empty()) {
-			inlineItems.push_back(itemToJson(*t, defaultMaxStack));
+	for (const ItemType* itemType : all()) {
+		if (itemType->file.empty()) {
+			inlineItems.push_back(itemToJson(*itemType, defaultMaxStack));
 			continue;
 		}
-		if (!byFile.count(t->file)) {
-			order.push_back(t->file);
-			byFile[t->file] = nlohmann::ordered_json::array();
+		if (!byFile.count(itemType->file)) {
+			order.push_back(itemType->file);
+			byFile[itemType->file] = nlohmann::ordered_json::array();
 		}
-		byFile[t->file].push_back(itemToJson(*t, defaultMaxStack));
+		byFile[itemType->file].push_back(itemToJson(*itemType, defaultMaxStack));
 	}
-	const auto dir = mainFile.parent_path();
-	for (const auto& f : order) {
-		if (!writeJsonFile(dir / f, nlohmann::ordered_json{{"items", byFile[f]}})) {
+	const auto directory = mainFile.parent_path();
+	for (const auto& file : order) {
+		if (!writeJsonFile(directory / file, nlohmann::ordered_json{{"items", byFile[file]}})) {
 			return false;
 		}
 	}
@@ -211,18 +212,19 @@ bool ItemTypes::save(const std::filesystem::path& mainFile) const
 	return writeJsonFile(mainFile, main);
 }
 
-void ItemTypes::add(const ItemType& t)
+void ItemTypes::add(const ItemType& itemType)
 {
-	if (m_typesById.size() <= t.id) {
-		m_typesById.resize(t.id + 1);
+	if (m_typesById.size() <= itemType.id) {
+		m_typesById.resize(itemType.id + 1);
 	}
-	m_typesById[t.id] = t;
+	m_typesById[itemType.id] = itemType;
 }
 
 const ItemType* ItemTypes::findByName(const std::string& name) const
 {
-	const auto equalsIgnoreCase = [](const std::string& a, const std::string& b) {
-		return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) {
+	const auto equalsIgnoreCase = [](const std::string& first, const std::string& second) {
+		return first.size() == second.size() &&
+		       std::equal(first.begin(), first.end(), second.begin(), [](char x, char y) {
 			       return std::tolower(static_cast<unsigned char>(x)) == std::tolower(static_cast<unsigned char>(y));
 		       });
 	};
@@ -246,13 +248,13 @@ uint16_t ItemTypes::nextFreeId() const
 
 std::vector<const ItemType*> ItemTypes::all() const
 {
-	std::vector<const ItemType*> r;
-	for (auto& t : m_typesById) {
-		if (t.id != 0) {
-			r.push_back(&t);
+	std::vector<const ItemType*> result;
+	for (auto& itemType : m_typesById) {
+		if (itemType.id != 0) {
+			result.push_back(&itemType);
 		}
 	}
-	return r;
+	return result;
 }
 
 } // namespace g2d

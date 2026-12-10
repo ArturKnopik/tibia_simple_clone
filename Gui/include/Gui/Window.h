@@ -20,13 +20,13 @@ public:
 	bool raisesOnClick() const override { return true; }
 
 	void onLayout(sf::Vector2f parentSize) override;
-	void onDraw(const DrawContext& ctx) const override;
+	void onDraw(const DrawContext& context) const override;
 	void onMousePress(sf::Vector2f local, sf::Mouse::Button button) override;
 	void onMouseDrag(sf::Vector2f local) override;
 	void onMouseRelease(sf::Vector2f local, sf::Mouse::Button button, bool inside) override;
 
 private:
-	sf::Vector2f clampToParent(sf::Vector2f pos, sf::Vector2f parentSize) const;
+	sf::Vector2f clampToParent(sf::Vector2f position, sf::Vector2f parentSize) const;
 
 	std::string m_title;
 	bool m_draggable = true;

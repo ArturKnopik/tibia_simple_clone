@@ -18,19 +18,19 @@ public:
 
 	const sf::Texture* sheet(const std::string& name) const
 	{
-		auto it = m_sheets.find(name);
-		return it == m_sheets.end() ? nullptr : it->second.get();
+		auto found = m_sheets.find(name);
+		return found == m_sheets.end() ? nullptr : found->second.get();
 	}
 	int columns(const std::string& name) const;
 	int cellCount(const std::string& name) const;
 	sf::IntRect cellRect(const std::string& sheetName, int index) const;
 	// Source rect of an item sprite (multi-tile sprites span width x height cells; frames follow horizontally).
-	sf::IntRect spriteRect(const ItemType& t, int frame = 0) const;
+	sf::IntRect spriteRect(const ItemType& itemType, int frame = 0) const;
 
 	// Appends a textured quad (two triangles) for an item type into `va`. timeMs selects the animation frame.
-	void appendItem(sf::VertexArray& va, const ItemType& t, sf::Vector2f pos, int64_t timeMs,
-	                sf::Color color = sf::Color::White, float scale = 1.f) const;
-	static void appendQuad(sf::VertexArray& va, sf::FloatRect dst, sf::IntRect src, sf::Color color);
+	void appendItem(sf::VertexArray& vertices, const ItemType& itemType, sf::Vector2f position,
+	                int64_t timeMilliseconds, sf::Color color = sf::Color::White, float scale = 1.f) const;
+	static void appendQuad(sf::VertexArray& vertices, sf::FloatRect destination, sf::IntRect source, sf::Color color);
 
 	int tileSize = 32;
 

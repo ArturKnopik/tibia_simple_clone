@@ -13,9 +13,9 @@ float Column::preferredHeight() const
 {
 	float height = 2.f * m_padding;
 	int visible = 0;
-	for (const auto& c : children()) {
-		if (c->isVisibleSelf()) {
-			height += c->preferredHeight();
+	for (const auto& child : children()) {
+		if (child->isVisibleSelf()) {
+			height += child->preferredHeight();
 			++visible;
 		}
 	}
@@ -26,13 +26,13 @@ void Column::onLayout(sf::Vector2f)
 {
 	const float width = std::max(0.f, size().x - 2.f * m_padding);
 	float y = m_padding;
-	for (const auto& c : children()) {
-		if (!c->isVisibleSelf()) {
+	for (const auto& child : children()) {
+		if (!child->isVisibleSelf()) {
 			continue;
 		}
-		const float height = c->preferredHeight();
-		c->setPosition({m_padding, y});
-		c->setSize({width, height});
+		const float height = child->preferredHeight();
+		child->setPosition({m_padding, y});
+		child->setSize({width, height});
 		y += height + m_spacing;
 	}
 	setSize({size().x, preferredHeight()});

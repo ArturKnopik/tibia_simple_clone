@@ -15,10 +15,10 @@ namespace g2d {
 
 namespace {
 
-constexpr float T = float(TILE_PX);
+constexpr float TILE_SIZE = float(TILE_PIXELS);
 const sf::Color LOWER_FLOOR_TINT(140, 140, 150);
 
-bool isFlatLayer(ItemKind k) { return k == ItemKind::Ground || k == ItemKind::Border; }
+bool isFlatLayer(ItemKind kind) { return kind == ItemKind::Ground || kind == ItemKind::Border; }
 
 // A textured quad of `size` centred on `center`, rotated by `angle` radians (missiles).
 void appendRotatedQuad(sf::VertexArray& vertices, sf::Vector2f center, float size, float angle, sf::IntRect source)
@@ -50,9 +50,9 @@ sf::Color healthColor(float health)
 	return {200, 20, 20};
 }
 
-sf::Color animatedTextColor(TextColor c)
+sf::Color animatedTextColor(TextColor color)
 {
-	switch (c) {
+	switch (color) {
 		case TextColor::Damage:
 		case TextColor::PlayerDamage:
 			return {230, 40, 40};
@@ -120,28 +120,30 @@ void GameClient::render()
 
 // Floor-adjusted tile coordinates: (x + z, y + z). Subtracting the viewer floor gives the draw position,
 // so a walk that changes floor (stairs, holes) interpolates smoothly with the perspective offset.
-sf::Vector2f GameClient::creatureDrawPos(const ClientCreature& c, ClientClock::time_point now) const
+sf::Vector2f GameClient::creatureDrawPosition(const ClientCreature& creature, ClientClock::time_point now) const
 {
-	const float t = c.walkProgress(now);
-	const sf::Vector2f to(float(c.pos.x + c.pos.z), float(c.pos.y + c.pos.z));
-	if (t >= 1.f) {
+	const float progress = creature.walkProgress(now);
+	const sf::Vector2f to(float(creature.position.x + creature.position.z),
+	                      float(creature.position.y + creature.position.z));
+	if (progress >= 1.f) {
 		return to;
 	}
-	const sf::Vector2f from(float(c.from.x + c.from.z), float(c.from.y + c.from.z));
-	return from + (to - from) * t;
+	const sf::Vector2f from(float(creature.from.x + creature.from.z), float(creature.from.y + creature.from.z));
+	return from + (to - from) * progress;
 }
 
 GameClient::FrameContext GameClient::makeFrameContext() const
 {
-	FrameContext f;
-	f.now = ClientClock::now();
-	f.timeMs = std::chrono::duration_cast<std::chrono::milliseconds>(f.now - m_startTime).count();
-	f.viewerZ = m_world->center.z;
-	f.viewerOffset = {float(f.viewerZ), float(f.viewerZ)};
-	f.firstFloor = m_world->firstVisibleFloor();
-	const FloorRange range = visibleFloors(f.viewerZ);
-	f.deepestFloor = std::max(range.start, range.end);
-	return f;
+	FrameContext frameContext;
+	frameContext.now = ClientClock::now();
+	frameContext.timeMilliseconds =
+	    std::chrono::duration_cast<std::chrono::milliseconds>(frameContext.now - m_startTime).count();
+	frameContext.viewerZ = m_world->center.z;
+	frameContext.viewerOffset = {float(frameContext.viewerZ), float(frameContext.viewerZ)};
+	frameContext.firstFloor = m_world->firstVisibleFloor();
+	const FloorRange range = visibleFloors(frameContext.viewerZ);
+	frameContext.deepestFloor = std::max(range.start, range.end);
+	return frameContext;
 }
 
 // Window area left of the side panel (whose width follows the HUD scale), in pixels.
@@ -157,7 +159,7 @@ sf::FloatRect GameClient::gameArea() const
 float GameClient::fitZoom() const
 {
 	const sf::Vector2f size = gameArea().size;
-	return std::max(0.25f, std::min(size.x / (VISIBLE_W * T), size.y / (VISIBLE_H * T)));
+	return std::max(0.25f, std::min(size.x / (VISIBLE_WIDTH * TILE_SIZE), size.y / (VISIBLE_HEIGHT * TILE_SIZE)));
 }
 
 // The game frame: the largest VISIBLE_W:VISIBLE_H rectangle that fits the game area, centred in it, in whole
@@ -166,7 +168,8 @@ sf::FloatRect GameClient::computeGameFrame() const
 {
 	const sf::FloatRect area = gameArea();
 	const float zoom = fitZoom();
-	const sf::Vector2f size(std::round(VISIBLE_W * T * zoom), std::round(VISIBLE_H * T * zoom));
+	const sf::Vector2f size(std::round(VISIBLE_WIDTH * TILE_SIZE * zoom),
+	                        std::round(VISIBLE_HEIGHT * TILE_SIZE * zoom));
 	const sf::Vector2f offset(std::round((area.size.x - size.x) / 2.f), std::round((area.size.y - size.y) / 2.f));
 	return {area.position + offset, size};
 }
@@ -193,20 +196,20 @@ void GameClient::drawGameFrameBorder()
 	m_window.draw(border);
 }
 
-void GameClient::setupCamera(const FrameContext& f)
+void GameClient::setupCamera(const FrameContext& frameContext)
 {
 	const ClientCreature* self = m_world->self();
 	const Position center = m_world->center;
-	const sf::Vector2f cam =
-	    self ? creatureDrawPos(*self, f.now) - f.viewerOffset : sf::Vector2f(float(center.x), float(center.y));
+	const sf::Vector2f camera = self ? creatureDrawPosition(*self, frameContext.now) - frameContext.viewerOffset
+	                                 : sf::Vector2f(float(center.x), float(center.y));
 	m_viewZoom = debugMode() && m_debug.zoom > 0.f ? m_debug.zoom : fitZoom();
 	m_gameFrame = computeGameFrame();
 	// Snap the view's top-left corner to a whole screen pixel: the map then never sits at a sub-pixel
 	// offset (no shimmering while walking, tile edges always land the same way).
 	const sf::Vector2f frame = m_gameFrame.size;
-	const sf::Vector2f camPx = (cam + sf::Vector2f(0.5f, 0.5f)) * T;
-	const sf::Vector2f topLeft(std::round(camPx.x * m_viewZoom - frame.x / 2.f) / m_viewZoom,
-	                           std::round(camPx.y * m_viewZoom - frame.y / 2.f) / m_viewZoom);
+	const sf::Vector2f cameraPixels = (camera + sf::Vector2f(0.5f, 0.5f)) * TILE_SIZE;
+	const sf::Vector2f topLeft(std::round(cameraPixels.x * m_viewZoom - frame.x / 2.f) / m_viewZoom,
+	                           std::round(cameraPixels.y * m_viewZoom - frame.y / 2.f) / m_viewZoom);
 	m_worldView = sf::View(topLeft + frame / (2.f * m_viewZoom), frame / m_viewZoom);
 	m_worldView.setViewport(frameScreenView().getViewport()); // draws only inside the game frame
 	m_window.setView(m_worldView);
@@ -216,124 +219,128 @@ void GameClient::setupCamera(const FrameContext& f)
 std::vector<GameClient::TileList> GameClient::tilesByFloor() const
 {
 	std::vector<TileList> floors(MAX_Z + 1);
-	for (auto& [p, t] : m_world->tiles()) {
-		floors[p.z].push_back({p, &t});
+	for (auto& [position, tile] : m_world->tiles()) {
+		floors[position.z].push_back({position, &tile});
 	}
-	for (auto& f : floors) {
-		std::sort(f.begin(), f.end(),
-		          [](auto& a, auto& b) { return std::tie(a.first.y, a.first.x) < std::tie(b.first.y, b.first.x); });
+	for (auto& floor : floors) {
+		std::sort(floor.begin(), floor.end(), [](auto& first, auto& second) {
+			return std::tie(first.first.y, first.first.x) < std::tie(second.first.y, second.first.x);
+		});
 	}
 	return floors;
 }
 
 void GameClient::renderWorld()
 {
-	const FrameContext f = makeFrameContext();
-	setupCamera(f);
+	const FrameContext frameContext = makeFrameContext();
+	setupCamera(frameContext);
 	const auto floors = tilesByFloor();
 	RenderBatch batch(m_window);
-	for (int z = f.deepestFloor; z >= f.firstFloor; --z) {
-		drawFloor(z, floors[z], f, batch);
+	for (int z = frameContext.deepestFloor; z >= frameContext.firstFloor; --z) {
+		drawFloor(z, floors[z], frameContext, batch);
 	}
-	m_world->pruneEffects(f.now);
+	m_world->pruneEffects(frameContext.now);
 	if (debugMode() && m_debug.collision) {
 		drawCollisionOverlay();
 	}
 	m_window.setView(frameScreenView());
-	drawCreatureOverlays(f);
-	drawAnimatedTexts(f);
+	drawCreatureOverlays(frameContext);
+	drawAnimatedTexts(frameContext);
 	m_window.setView(sf::View(sf::FloatRect({0.f, 0.f}, sf::Vector2f(m_window.getSize()))));
 	drawGameFrameBorder();
 }
 
-void GameClient::drawFloor(int z, const TileList& tiles, const FrameContext& f, RenderBatch& batch)
+void GameClient::drawFloor(int z, const TileList& tiles, const FrameContext& frameContext, RenderBatch& batch)
 {
-	const float offset = float(f.viewerZ - z);
-	const sf::Color tint = z > f.viewerZ ? LOWER_FLOOR_TINT : sf::Color::White;
+	const float offset = float(frameContext.viewerZ - z);
+	const sf::Color tint = z > frameContext.viewerZ ? LOWER_FLOOR_TINT : sf::Color::White;
 	auto creatures = creaturesByTile(z);
-	drawGroundLayer(tiles, offset, tint, f, batch);
-	drawObjectLayer(tiles, creatures, offset, tint, f, batch);
-	drawEffects(z, offset, f, batch);
+	drawGroundLayer(tiles, offset, tint, frameContext, batch);
+	drawObjectLayer(tiles, creatures, offset, tint, frameContext, batch);
+	drawEffects(z, offset, frameContext, batch);
 	batch.flush();
 }
 
 std::unordered_map<uint64_t, GameClient::CreatureList> GameClient::creaturesByTile(int z)
 {
 	std::unordered_map<uint64_t, CreatureList> byTile;
-	for (auto& [id, c] : m_world->creatures()) {
-		if (c.pos.z == z) {
-			byTile[c.pos.key()].push_back(&c);
+	for (auto& [id, creature] : m_world->creatures()) {
+		if (creature.position.z == z) {
+			byTile[creature.position.key()].push_back(&creature);
 		}
 	}
 	return byTile;
 }
 
-void GameClient::drawGroundLayer(const TileList& tiles, float offset, sf::Color tint, const FrameContext& f,
+void GameClient::drawGroundLayer(const TileList& tiles, float offset, sf::Color tint, const FrameContext& frameContext,
                                  RenderBatch& batch)
 {
-	for (auto& [p, tile] : tiles) {
-		const sf::Vector2f base((float(p.x) - offset) * T, (float(p.y) - offset) * T);
-		for (auto& it : tile->items) {
-			const ItemType* type = m_types.get(it.id);
+	for (auto& [position, tile] : tiles) {
+		const sf::Vector2f base((float(position.x) - offset) * TILE_SIZE, (float(position.y) - offset) * TILE_SIZE);
+		for (auto& item : tile->items) {
+			const ItemType* type = m_types.get(item.id);
 			if (type && isFlatLayer(type->kind)) {
-				m_atlas.appendItem(batch.use(m_atlas.sheet(type->sprite.sheet)), *type, base, f.timeMs, tint);
+				m_atlas.appendItem(batch.use(m_atlas.sheet(type->sprite.sheet)), *type, base,
+				                   frameContext.timeMilliseconds, tint);
 			}
 		}
 	}
 }
 
 void GameClient::drawObjectLayer(const TileList& tiles, std::unordered_map<uint64_t, CreatureList>& creatures,
-                                 float offset, sf::Color tint, const FrameContext& f, RenderBatch& batch)
+                                 float offset, sf::Color tint, const FrameContext& frameContext, RenderBatch& batch)
 {
-	for (auto& [p, tile] : tiles) {
-		const sf::Vector2f base((float(p.x) - offset) * T, (float(p.y) - offset) * T);
-		const int elevation = drawTileObjects(*tile, base, tint, f, batch);
-		if (auto it = creatures.find(p.key()); it != creatures.end()) {
-			drawCreatures(std::move(it->second), elevation, tint, f, batch);
-			creatures.erase(it);
+	for (auto& [position, tile] : tiles) {
+		const sf::Vector2f base((float(position.x) - offset) * TILE_SIZE, (float(position.y) - offset) * TILE_SIZE);
+		const int elevation = drawTileObjects(*tile, base, tint, frameContext, batch);
+		if (auto found = creatures.find(position.key()); found != creatures.end()) {
+			drawCreatures(std::move(found->second), elevation, tint, frameContext, batch);
+			creatures.erase(found);
 		}
-		drawTopItems(*tile, base, tint, f, batch);
+		drawTopItems(*tile, base, tint, frameContext, batch);
 	}
 	for (auto& [key, list] : creatures) { // creatures on tiles we have no data for
-		drawCreatures(std::move(list), 0, tint, f, batch);
+		drawCreatures(std::move(list), 0, tint, frameContext, batch);
 	}
 }
 
 // Draws bottom/common items of a tile; returns the stack elevation creatures stand on.
-int GameClient::drawTileObjects(const NetTile& tile, sf::Vector2f base, sf::Color tint, const FrameContext& f,
-                                RenderBatch& batch)
+int GameClient::drawTileObjects(const NetTile& tile, sf::Vector2f base, sf::Color tint,
+                                const FrameContext& frameContext, RenderBatch& batch)
 {
 	int elevation = 0;
-	for (auto& it : tile.items) {
-		const ItemType* type = m_types.get(it.id);
+	for (auto& item : tile.items) {
+		const ItemType* type = m_types.get(item.id);
 		if (!type || isFlatLayer(type->kind) || type->kind == ItemKind::Top) {
 			continue;
 		}
 		m_atlas.appendItem(batch.use(m_atlas.sheet(type->sprite.sheet)), *type,
-		                   base - sf::Vector2f(float(elevation), float(elevation)), f.timeMs, tint);
+		                   base - sf::Vector2f(float(elevation), float(elevation)), frameContext.timeMilliseconds,
+		                   tint);
 		elevation = std::min(24, elevation + type->elevation);
 	}
 	return elevation;
 }
 
-void GameClient::drawTopItems(const NetTile& tile, sf::Vector2f base, sf::Color tint, const FrameContext& f,
+void GameClient::drawTopItems(const NetTile& tile, sf::Vector2f base, sf::Color tint, const FrameContext& frameContext,
                               RenderBatch& batch)
 {
-	for (auto& it : tile.items) {
-		const ItemType* type = m_types.get(it.id);
+	for (auto& item : tile.items) {
+		const ItemType* type = m_types.get(item.id);
 		if (type && type->kind == ItemKind::Top) {
-			m_atlas.appendItem(batch.use(m_atlas.sheet(type->sprite.sheet)), *type, base, f.timeMs, tint);
+			m_atlas.appendItem(batch.use(m_atlas.sheet(type->sprite.sheet)), *type, base, frameContext.timeMilliseconds,
+			                   tint);
 		}
 	}
 }
 
-void GameClient::drawCreatures(CreatureList list, int elevation, sf::Color tint, const FrameContext& f,
+void GameClient::drawCreatures(CreatureList list, int elevation, sf::Color tint, const FrameContext& frameContext,
                                RenderBatch& batch)
 {
-	std::sort(list.begin(), list.end(), [](auto* a, auto* b) { return a->info.id < b->info.id; });
+	std::sort(list.begin(), list.end(), [](auto* first, auto* second) { return first->info.id < second->info.id; });
 	const float shift = float(elevation) + CREATURE_OFFSET;
-	for (const ClientCreature* c : list) {
-		const OutfitType* outfit = m_assets.outfit(c->info.outfit);
+	for (const ClientCreature* creature : list) {
+		const OutfitType* outfit = m_assets.outfit(creature->info.outfit);
 		if (!outfit) {
 			outfit = m_assets.outfits().empty() ? nullptr : &m_assets.outfits().front();
 		}
@@ -341,34 +348,41 @@ void GameClient::drawCreatures(CreatureList list, int elevation, sf::Color tint,
 			continue;
 		}
 		// standing: first frame; walking: the other frames in turn
-		const float progress = c->walkProgress(f.now);
+		const float progress = creature->walkProgress(frameContext.now);
 		const int walkFrames = std::max(1, outfit->frames - 1);
 		const int frame = progress >= 1.f ? 0 : 1 + std::min(walkFrames - 1, int(progress * float(walkFrames)));
-		const int cell = outfit->cell(int(c->info.dir), frame);
-		const sf::Vector2f pos = (creatureDrawPos(*c, f.now) - f.viewerOffset) * T - sf::Vector2f(shift, shift);
-		SpriteAtlas::appendQuad(batch.use(m_atlas.sheet(outfit->sheet)), sf::FloatRect(pos, {T, T}),
-		                        m_atlas.cellRect(outfit->sheet, cell), tint);
+		const int cell = outfit->cell(int(creature->info.direction), frame);
+		const sf::Vector2f position =
+		    (creatureDrawPosition(*creature, frameContext.now) - frameContext.viewerOffset) * TILE_SIZE -
+		    sf::Vector2f(shift, shift);
+		SpriteAtlas::appendQuad(batch.use(m_atlas.sheet(outfit->sheet)),
+		                        sf::FloatRect(position, {TILE_SIZE, TILE_SIZE}), m_atlas.cellRect(outfit->sheet, cell),
+		                        tint);
 	}
 }
 
-void GameClient::drawEffects(int z, float offset, const FrameContext& f, RenderBatch& batch)
+void GameClient::drawEffects(int z, float offset, const FrameContext& frameContext, RenderBatch& batch)
 {
-	for (auto& fx : m_world->effects) {
-		const AnimationType* effect = m_assets.effect(fx.id);
-		const int frame = effect ? int((f.now - fx.start) / std::chrono::milliseconds(effect->frameMs)) : 0;
-		if (!effect || fx.pos.z != z || frame >= effect->frames) {
+	for (auto& shownEffect : m_world->effects) {
+		const AnimationType* effect = m_assets.effect(shownEffect.id);
+		const int frame =
+		    effect ? int((frameContext.now - shownEffect.start) / std::chrono::milliseconds(effect->frameMilliseconds))
+		           : 0;
+		if (!effect || shownEffect.position.z != z || frame >= effect->frames) {
 			continue;
 		}
-		const sf::Vector2f pos((float(fx.pos.x) - offset) * T, (float(fx.pos.y) - offset) * T);
-		SpriteAtlas::appendQuad(batch.use(m_atlas.sheet(effect->sheet)), sf::FloatRect(pos, {T, T}),
+		const sf::Vector2f position((float(shownEffect.position.x) - offset) * TILE_SIZE,
+		                            (float(shownEffect.position.y) - offset) * TILE_SIZE);
+		SpriteAtlas::appendQuad(batch.use(m_atlas.sheet(effect->sheet)),
+		                        sf::FloatRect(position, {TILE_SIZE, TILE_SIZE}),
 		                        m_atlas.cellRect(effect->sheet, effect->index + frame), sf::Color::White);
 	}
-	drawMissiles(z, offset, f, batch);
+	drawMissiles(z, offset, frameContext, batch);
 }
 
 // Missiles fly in a straight line from tile centre to tile centre; the client picks the rotation from the
 // flight direction and cycles the animation frames of the missile.
-void GameClient::drawMissiles(int z, float offset, const FrameContext& f, RenderBatch& batch)
+void GameClient::drawMissiles(int z, float offset, const FrameContext& frameContext, RenderBatch& batch)
 {
 	for (const ClientMissile& missile : m_world->missiles) {
 		const AnimationType* type = m_assets.missile(missile.type);
@@ -376,7 +390,7 @@ void GameClient::drawMissiles(int z, float offset, const FrameContext& f, Render
 		if (!sheet || missile.from.z != z) {
 			continue;
 		}
-		const auto elapsed = f.now - missile.start;
+		const auto elapsed = frameContext.now - missile.start;
 		const float progress =
 		    std::clamp(float(elapsed / std::chrono::duration<float, std::milli>(missile.flightTime())), 0.f, 1.f);
 		const sf::Vector2f from(float(missile.from.x), float(missile.from.y));
@@ -384,29 +398,29 @@ void GameClient::drawMissiles(int z, float offset, const FrameContext& f, Render
 		const sf::Vector2f direction = to - from;
 		const sf::Vector2f tile = from + direction * progress - sf::Vector2f(offset, offset);
 		const float angle = std::atan2(direction.y, direction.x);
-		const int frame = int((elapsed / std::chrono::milliseconds(type->frameMs)) % type->frames);
-		appendRotatedQuad(batch.use(sheet), (tile + sf::Vector2f(0.5f, 0.5f)) * T, T, angle,
+		const int frame = int((elapsed / std::chrono::milliseconds(type->frameMilliseconds)) % type->frames);
+		appendRotatedQuad(batch.use(sheet), (tile + sf::Vector2f(0.5f, 0.5f)) * TILE_SIZE, TILE_SIZE, angle,
 		                  m_atlas.cellRect(type->sheet, type->index + frame));
 	}
 }
 
 // ------------------------------------------------------------------ debug overlay
 
-sf::Color GameClient::collisionColor(const Position& p)
+sf::Color GameClient::collisionColor(const Position& position)
 {
-	for (auto& [id, c] : m_world->creatures()) {
-		if (c.pos == p && id != m_world->selfId) {
+	for (auto& [id, creature] : m_world->creatures()) {
+		if (creature.position == position && id != m_world->selfId) {
 			return {255, 160, 0, 110};
 		}
 	}
-	if (const NetTile* t = m_world->tile(p)) {
-		for (auto& it : t->items) {
-			if (it.flags & NET_ITEM_TRANSITION) {
+	if (const NetTile* tile = m_world->tile(position)) {
+		for (auto& item : tile->items) {
+			if (item.flags & NET_ITEM_TRANSITION) {
 				return {60, 120, 255, 130};
 			}
 		}
 	}
-	return m_world->isBlocked(p) ? sf::Color(255, 40, 40, 90) : sf::Color(40, 255, 40, 45);
+	return m_world->isBlocked(position) ? sf::Color(255, 40, 40, 90) : sf::Color(40, 255, 40, 45);
 }
 
 void GameClient::drawCollisionOverlay()
@@ -415,10 +429,16 @@ void GameClient::drawCollisionOverlay()
 	sf::VertexArray quads(sf::PrimitiveType::Triangles);
 	for (int x = std::max(0, int(center.x) - VIEW_LEFT); x <= int(center.x) + VIEW_RIGHT; ++x) {
 		for (int y = std::max(0, int(center.y) - VIEW_TOP); y <= int(center.y) + VIEW_BOTTOM; ++y) {
-			const sf::Color col = collisionColor({uint16_t(x), uint16_t(y), center.z});
-			const float l = float(x) * T + 1, t = float(y) * T + 1, r = l + T - 2, b = t + T - 2;
-			for (sf::Vector2f v : {sf::Vector2f{l, t}, {r, t}, {r, b}, {l, t}, {r, b}, {l, b}}) {
-				quads.append(sf::Vertex{v, col});
+			const sf::Color color = collisionColor({uint16_t(x), uint16_t(y), center.z});
+			const float left = float(x) * TILE_SIZE + 1, top = float(y) * TILE_SIZE + 1, right = left + TILE_SIZE - 2,
+			            bottom = top + TILE_SIZE - 2;
+			for (sf::Vector2f vertex : {sf::Vector2f{left, top},
+			                            {right, top},
+			                            {right, bottom},
+			                            {left, top},
+			                            {right, bottom},
+			                            {left, bottom}}) {
+				quads.append(sf::Vertex{vertex, color});
 			}
 		}
 	}
@@ -427,45 +447,47 @@ void GameClient::drawCollisionOverlay()
 
 // ------------------------------------------------------------------ screen-space overlays
 
-void GameClient::drawCreatureOverlays(const FrameContext& f)
+void GameClient::drawCreatureOverlays(const FrameContext& frameContext)
 {
-	for (auto& [id, c] : m_world->creatures()) {
-		const bool sameFloor = c.pos.z == f.viewerZ;
-		const bool visibleAbove = c.pos.z < f.viewerZ && c.pos.z >= f.firstFloor;
+	for (auto& [id, creature] : m_world->creatures()) {
+		const bool sameFloor = creature.position.z == frameContext.viewerZ;
+		const bool visibleAbove =
+		    creature.position.z < frameContext.viewerZ && creature.position.z >= frameContext.firstFloor;
 		if (sameFloor || visibleAbove) {
-			drawCreatureOverlay(c, f);
+			drawCreatureOverlay(creature, frameContext);
 		}
 	}
 }
 
 // Target frame, health bar, name and speech of one creature.
-void GameClient::drawCreatureOverlay(const ClientCreature& c, const FrameContext& f)
+void GameClient::drawCreatureOverlay(const ClientCreature& creature, const FrameContext& frameContext)
 {
 	const sf::Vector2f topLeft =
-	    (creatureDrawPos(c, f.now) - f.viewerOffset) * T - sf::Vector2f(CREATURE_OFFSET, CREATURE_OFFSET);
-	const sf::Vector2i top = m_window.mapCoordsToPixel(topLeft + sf::Vector2f(T * 0.5f, 0.f), m_worldView);
-	if (c.info.id == m_world->attackTarget) {
+	    (creatureDrawPosition(creature, frameContext.now) - frameContext.viewerOffset) * TILE_SIZE -
+	    sf::Vector2f(CREATURE_OFFSET, CREATURE_OFFSET);
+	const sf::Vector2i top = m_window.mapCoordsToPixel(topLeft + sf::Vector2f(TILE_SIZE * 0.5f, 0.f), m_worldView);
+	if (creature.info.id == m_world->attackTarget) {
 		drawTargetFrame(m_window.mapCoordsToPixel(topLeft, m_worldView));
 	}
-	sf::Color color = nameColor(c.info.type);
-	if (c.info.type != CreatureType::Npc) {
-		const float health = float(c.info.health) / 100.f;
+	sf::Color color = nameColor(creature.info.type);
+	if (creature.info.type != CreatureType::Npc) {
+		const float health = float(creature.info.health) / 100.f;
 		if (m_settings.showHealthBars) {
 			drawHealthBar(top, health);
 		}
 		color = healthColor(health);
 	}
 	if (m_settings.showNames) {
-		drawText(c.info.name, {float(top.x), float(top.y) - 25.f}, 13, color, true);
+		drawText(creature.info.name, {float(top.x), float(top.y) - 25.f}, 13, color, true);
 	}
-	if (!c.speech.empty() && f.now < c.speechUntil) {
-		drawText(c.speech, {float(top.x), float(top.y) - 42.f}, 14, sf::Color(255, 240, 120), true);
+	if (!creature.speech.empty() && frameContext.now < creature.speechUntil) {
+		drawText(creature.speech, {float(top.x), float(top.y) - 42.f}, 14, sf::Color(255, 240, 120), true);
 	}
 }
 
 void GameClient::drawTargetFrame(sf::Vector2i corner)
 {
-	sf::RectangleShape frame({T * m_viewZoom - 2.f, T * m_viewZoom - 2.f});
+	sf::RectangleShape frame({TILE_SIZE * m_viewZoom - 2.f, TILE_SIZE * m_viewZoom - 2.f});
 	frame.setPosition({float(corner.x) + 1.f, float(corner.y) + 1.f});
 	frame.setFillColor(sf::Color::Transparent);
 	frame.setOutlineColor(sf::Color(230, 30, 30));
@@ -485,20 +507,20 @@ void GameClient::drawHealthBar(sf::Vector2i top, float health)
 	m_window.draw(bar);
 }
 
-void GameClient::drawAnimatedTexts(const FrameContext& f)
+void GameClient::drawAnimatedTexts(const FrameContext& frameContext)
 {
-	for (auto& t : m_world->texts) {
-		const float age = std::chrono::duration<float>(f.now - t.start).count();
-		if (t.pos.z != f.viewerZ || age > 1.f) {
+	for (auto& text : m_world->texts) {
+		const float age = std::chrono::duration<float>(frameContext.now - text.start).count();
+		if (text.position.z != frameContext.viewerZ || age > 1.f) {
 			continue;
 		}
-		const sf::Vector2i pos =
-		    m_window.mapCoordsToPixel({(float(t.pos.x) + 0.5f) * T, float(t.pos.y) * T}, m_worldView);
-		sf::Color color = animatedTextColor(t.color);
+		const sf::Vector2i position = m_window.mapCoordsToPixel(
+		    {(float(text.position.x) + 0.5f) * TILE_SIZE, float(text.position.y) * TILE_SIZE}, m_worldView);
+		sf::Color color = animatedTextColor(text.color);
 		color.a = uint8_t(255 * std::min(1.f, 2.f * (1.f - age)));
-		drawText(t.text, {float(pos.x), float(pos.y) - 6.f - age * 30.f}, 15, color, true);
+		drawText(text.text, {float(position.x), float(position.y) - 6.f - age * 30.f}, 15, color, true);
 	}
-	std::erase_if(m_world->texts, [&](auto& t) { return f.now - t.start > std::chrono::seconds(1); });
+	std::erase_if(m_world->texts, [&](auto& text) { return frameContext.now - text.start > std::chrono::seconds(1); });
 }
 
 } // namespace g2d

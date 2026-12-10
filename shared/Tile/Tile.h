@@ -22,10 +22,10 @@ class Tile
 {
 public:
 	Tile() = default;
-	explicit Tile(Position p) : m_position(p) {}
+	explicit Tile(Position position) : m_position(position) {}
 
 	const Position& position() const { return m_position; }
-	void setPosition(Position p) { m_position = p; }
+	void setPosition(Position position) { m_position = position; }
 
 	const std::vector<Item>& items() const { return m_items; }
 	std::vector<Item>& itemsMutable() { return m_items; }
@@ -68,10 +68,10 @@ public:
 	const Item* actionItem() const;
 
 	bool empty() const { return m_items.empty() && m_creatures.empty() && flags == TILE_NONE; }
-	bool sameContent(const Tile& o) const { return m_items == o.m_items && flags == o.flags; }
+	bool sameContent(const Tile& other) const { return m_items == other.m_items && flags == other.flags; }
 
 private:
-	static ItemKind kindOf(const Item& it, const ItemTypes& types);
+	static ItemKind kindOf(const Item& item, const ItemTypes& types);
 
 	Position m_position;
 	std::vector<Item> m_items;

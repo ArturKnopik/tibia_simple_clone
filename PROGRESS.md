@@ -72,7 +72,7 @@
   (drag & drop with preview, Shift half / Ctrl one), `InventoryWindow`, chat pin/unpin.
 - **Scheduler:** `shared/Core/Scheduler` (delay, cancel, run by `Game::tick`); corpse decay and Lua timers use it.
 - **World/chunks:** unbounded maps, 32x32 chunks loaded lazily and unloaded when idle, `permanentChunks`
-  (map JSON, editor key K, Lua API), `chunkUnloadDelaySec`.
+  (map JSON, editor key K, Lua API), `chunkUnloadDelaySeconds`.
 - **Stacks + inventory:** `maxStack`/`defaultMaxStack` (100), many items and stacks per tile, `Inventory`
   (move/split/merge/swap), protocol v3 (`MoveItem`, `UseInventoryItem`, `InventoryContent/Slot`), potions/apples heal.
 - **Distance effects:** missiles for ranged attacks (Cave Spider: energy bolt) and Lua, client-side rotation and animation.

@@ -7,6 +7,8 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
+#include <deque>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -60,7 +62,7 @@ public:
 	bool unregisterEvent(const std::string& name) { return std::erase(events, name) > 0; }
 
 	CreatureInfo info;
-	Position pos;
+	Position position;
 	bool placed = false; // on the map (false while being created / after removal)
 	Clock::time_point nextStepAt{};
 	int health = 100;
@@ -79,21 +81,51 @@ struct EquipmentBonus
 	int attack = 0, defense = 0, armor = 0, maxHealth = 0, speed = 0;
 };
 
+// The creatures a player's client has been sent in full (see MAX_KNOWN_CREATURES in Protocol.h), oldest first.
+class KnownCreatures
+{
+public:
+	bool contains(uint32_t id) const { return std::find(m_ids.begin(), m_ids.end(), id) != m_ids.end(); }
+	size_t size() const { return m_ids.size(); }
+	// Adds `id` (not yet known). Returns the id the client has to forget to make room, 0 when there was room:
+	// the oldest one `canForget` allows, else the oldest one that is not `keep`.
+	uint32_t add(uint32_t id, const std::function<bool(uint32_t)>& canForget, uint32_t keep)
+	{
+		uint32_t forgotten = 0;
+		if (m_ids.size() >= MAX_KNOWN_CREATURES) {
+			auto forgottenEntry = std::find_if(m_ids.begin(), m_ids.end(),
+			                                   [&](uint32_t known) { return known != keep && canForget(known); });
+			if (forgottenEntry == m_ids.end()) {
+				forgottenEntry =
+				    std::find_if(m_ids.begin(), m_ids.end(), [&](uint32_t known) { return known != keep; });
+			}
+			forgotten = *forgottenEntry;
+			m_ids.erase(forgottenEntry);
+		}
+		m_ids.push_back(id);
+		return forgotten;
+	}
+
+private:
+	std::deque<uint32_t> m_ids;
+};
+
 class Player final : public Creature
 {
 public:
 	bool isPlayer() const override { return true; }
 
-	void send(NetworkMessage&& w)
+	void send(NetworkMessage&& outgoingMessage)
 	{
 		if (sink) {
-			sink->sendRaw(std::move(w.data()));
+			sink->sendRaw(std::move(outgoingMessage.data()));
 		}
 	}
 
 	std::shared_ptr<ClientSink> sink;
 	std::string accountLogin;
 	std::optional<Direction> pendingWalk;
+	KnownCreatures knownCreatures;
 	std::map<std::string, int64_t> storage; // quest/progress values (Lua)
 	Inventory inventory;
 	Equipment equipment;
@@ -110,9 +142,9 @@ struct MonsterType
 	std::string name;
 	uint16_t outfit = 0; // asset outfit id
 	int health = 20;
-	int stepMs = 600;
+	int stepMilliseconds = 600;
 	int minDamage = 1, maxDamage = 5;
-	int attackMs = 2000;
+	int attackMilliseconds = 2000;
 	int range = 1;                    // 1 = melee, >1 = distance attack (needs line of sight)
 	std::optional<MissileId> missile; // shown for distance attacks
 	int armor = 0;                    // flat damage reduction

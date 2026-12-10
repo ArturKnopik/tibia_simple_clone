@@ -33,7 +33,7 @@ private:
 	// Inclusive tile rectangle.
 	struct TileRange
 	{
-		int x0 = 0, y0 = 0, x1 = -1, y1 = -1;
+		int minX = 0, minY = 0, maxX = -1, maxY = -1;
 	};
 
 	// --- startup / main loop / file handling (EditorApp.cpp)
@@ -41,32 +41,32 @@ private:
 	void prepareScreenshot();
 	void frame();
 	bool saveScreenshotIfDue(const std::string& file, int frame);
-	void openMap(const std::filesystem::path& p);
+	void openMap(const std::filesystem::path& path);
 	void saveMap(bool saveAs);
-	void centerOn(const Position& p);
-	void setMessage(std::string m);
+	void centerOn(const Position& position);
+	void setMessage(std::string message);
 	std::optional<Position> mouseTile() const;
-	sf::Sprite itemSprite(const ItemType& t) const;
+	sf::Sprite itemSprite(const ItemType& itemType) const;
 	TileRange selectionRange() const;
 
 	// --- input (EditorInput.cpp)
-	void processEvent(const sf::Event& e);
-	void onMouseWheel(const sf::Event::MouseWheelScrolled& w);
-	void onMousePressed(const sf::Event::MouseButtonPressed& m);
-	void onMouseReleased(const sf::Event::MouseButtonReleased& m);
-	void onMouseMoved(const sf::Event::MouseMoved& m);
-	void onKey(const sf::Event::KeyPressed& k);
-	bool handleShortcut(const sf::Event::KeyPressed& k);
+	void processEvent(const sf::Event& event);
+	void onMouseWheel(const sf::Event::MouseWheelScrolled& wheel);
+	void onMousePressed(const sf::Event::MouseButtonPressed& mousePress);
+	void onMouseReleased(const sf::Event::MouseButtonReleased& mouseRelease);
+	void onMouseMoved(const sf::Event::MouseMoved& mouseMove);
+	void onKey(const sf::Event::KeyPressed& keyPress);
+	bool handleShortcut(const sf::Event::KeyPressed& keyPress);
 	void handleKey(sf::Keyboard::Key key);
 	void handleCanvasMouse();
-	void pickDestination(const Position& p);
+	void pickDestination(const Position& position);
 	void beginStroke(const char* label);
-	void forEachBrushTile(const Position& center, const std::function<void(const Position&)>& fn);
-	void applyPaint(const Position& p, bool left);
-	void applySelect(const Position& p);
-	void applyInspect(const Position& p);
-	void applySpawn(const Position& p);
-	void applyFlags(const Position& p, bool left);
+	void forEachBrushTile(const Position& center, const std::function<void(const Position&)>& visit);
+	void applyPaint(const Position& position, bool left);
+	void applySelect(const Position& position);
+	void applyInspect(const Position& position);
+	void applySpawn(const Position& position);
+	void applyFlags(const Position& position, bool left);
 
 	// --- canvas (EditorCanvas.cpp)
 	void drawCanvas();
@@ -74,15 +74,15 @@ private:
 	TileRange visibleRange(sf::FloatRect visible, int margin, int offset) const;
 	void drawFloor(int z, int offset, sf::Color tint, sf::FloatRect visible);
 	void drawOverlays(sf::FloatRect visible);
-	void addGrid(OverlayMesh& mesh, const TileRange& r);
-	void addChunkOverlays(OverlayMesh& mesh, const TileRange& r);
-	void addTileOverlays(OverlayMesh& mesh, const TileRange& r);
-	void addCollision(OverlayMesh& mesh, const Tile& t, int x, int y);
-	void addTransition(OverlayMesh& mesh, const Tile& t, int x, int y);
-	void addStackDepth(const Tile& t, int x, int y);
+	void addGrid(OverlayMesh& mesh, const TileRange& range);
+	void addChunkOverlays(OverlayMesh& mesh, const TileRange& range);
+	void addTileOverlays(OverlayMesh& mesh, const TileRange& range);
+	void addCollision(OverlayMesh& mesh, const Tile& tile, int x, int y);
+	void addTransition(OverlayMesh& mesh, const Tile& tile, int x, int y);
+	void addStackDepth(const Tile& tile, int x, int y);
 	void addSpawnAndSelection(OverlayMesh& mesh);
 	void addCursor(OverlayMesh& mesh);
-	void drawBrushGhost(const Position& p);
+	void drawBrushGhost(const Position& position);
 
 	// --- panels (EditorUi.cpp)
 	void drawUi();
@@ -98,21 +98,21 @@ private:
 	void uiFlagBrush();
 	void uiViewToggles();
 	void uiPalette();
-	bool paletteMatches(const ItemType& t) const;
-	void uiPaletteItem(const ItemType& t, int index, int perRow);
+	bool paletteMatches(const ItemType& itemType) const;
+	void uiPaletteItem(const ItemType& itemType, int index, int perRow);
 	void uiItemTypeEditor();
-	void uiItemTypeFields(ItemType& t);
-	void uiSheetCombo(ItemType& t);
+	void uiItemTypeFields(ItemType& itemType);
+	void uiSheetCombo(ItemType& itemType);
 	void uiItemTypeButtons();
 	void uiTileInspector();
-	void uiTileDetails(const Position& p);
-	void uiTileFlags(const Position& p, const Tile& t);
-	void uiStackList(const Tile& t);
-	void uiStackButtons(const Position& p);
-	void uiItemProperties(const Position& p);
-	bool uiTransitionEditor(const Position& p, Item& it);
-	bool uiTransitionDestination(Transition& tr);
-	bool uiCustomProperties(Item& it);
+	void uiTileDetails(const Position& position);
+	void uiTileFlags(const Position& position, const Tile& tile);
+	void uiStackList(const Tile& tile);
+	void uiStackButtons(const Position& position);
+	void uiItemProperties(const Position& position);
+	bool uiTransitionEditor(const Position& position, Item& item);
+	bool uiTransitionDestination(Transition& transition);
+	bool uiCustomProperties(Item& item);
 	void uiValidation();
 	void uiStatus();
 
@@ -125,7 +125,7 @@ private:
 	void popupProperties();
 	void popupImport();
 	void importTileset();
-	int createTypesFromSheet(const std::string& sheetName, const sf::Image& img);
+	int createTypesFromSheet(const std::string& sheetName, const sf::Image& image);
 
 	std::filesystem::path m_root;
 	sf::RenderWindow m_window;
@@ -134,7 +134,7 @@ private:
 	SpriteAtlas m_atlas;
 	EditorDocument m_document{m_types};
 	sf::Clock m_frameClock;
-	sf::Clock m_animClock;
+	sf::Clock m_animationClock;
 
 	Tool m_tool = Tool::Brush;
 	uint16_t m_brushItem = 1;
@@ -160,7 +160,7 @@ private:
 	std::vector<std::string> m_validation;
 
 	// popup state
-	bool m_openNewPopup = false, m_openOpenPopup = false, m_openPropsPopup = false, m_openImportPopup = false,
+	bool m_openNewPopup = false, m_openOpenPopup = false, m_openPropertiesPopup = false, m_openImportPopup = false,
 	     m_openSaveAsPopup = false;
 	char m_newMapId[64] = "newmap", m_newMapName[64] = "New Map", m_pathInput[260] = "";
 	// New map: size of the initially filled ground area (the world itself is unbounded).

@@ -26,7 +26,7 @@ namespace {
 struct TestClient
 {
 	asio::io_context& io;
-	std::shared_ptr<Connection> conn;
+	std::shared_ptr<Connection> connection;
 	ClientWorld world;
 	std::vector<ServerOp> ops;
 	bool closed = false;
@@ -40,20 +40,20 @@ struct TestClient
 	~TestClient()
 	{
 		*alive = false;
-		if (conn) {
-			conn->close("test client destroyed");
+		if (connection) {
+			connection->close("test client destroyed");
 		}
 	}
 
 	void connect(uint16_t port)
 	{
-		asio::ip::tcp::socket s(io);
-		s.connect({asio::ip::make_address("127.0.0.1"), port});
-		conn = std::make_shared<Connection>(std::move(s));
-		conn->start(
-		    [this, alive = alive](std::vector<uint8_t>&& m) {
+		asio::ip::tcp::socket socket(io);
+		socket.connect({asio::ip::make_address("127.0.0.1"), port});
+		connection = std::make_shared<Connection>(std::move(socket));
+		connection->start(
+		    [this, alive = alive](std::vector<uint8_t>&& messageBytes) {
 			    if (*alive) {
-				    onMessage(m);
+				    onMessage(messageBytes);
 			    }
 		    },
 		    [this, alive = alive](const std::string&) {
@@ -62,60 +62,60 @@ struct TestClient
 			    }
 		    });
 	}
-	void send(NetworkMessage&& m) { conn->send(std::move(m.data())); }
-	void login(const std::string& name, const std::string& pw)
+	void send(NetworkMessage&& outgoingMessage) { connection->send(std::move(outgoingMessage.data())); }
+	void login(const std::string& name, const std::string& password)
 	{
-		auto w = message(ClientOp::LoginRequest);
-		w.add<uint16_t>(PROTOCOL_VERSION);
-		w.addString(name);
-		w.addString(pw);
-		send(std::move(w));
+		auto outgoingMessage = message(ClientOp::LoginRequest);
+		outgoingMessage.add<uint16_t>(PROTOCOL_VERSION);
+		outgoingMessage.addString(name);
+		outgoingMessage.addString(password);
+		send(std::move(outgoingMessage));
 	}
-	void onMessage(std::vector<uint8_t>& m)
+	void onMessage(std::vector<uint8_t>& messageBytes)
 	{
-		NetworkMessage r(m);
-		const auto op = static_cast<ServerOp>(r.getOpcode());
-		ops.push_back(op);
-		switch (op) {
+		NetworkMessage incomingMessage(messageBytes);
+		const auto operation = static_cast<ServerOp>(incomingMessage.getOpcode());
+		ops.push_back(operation);
+		switch (operation) {
 			case ServerOp::LoginResponse:
-				if (r.getByte()) {
+				if (incomingMessage.getByte()) {
 					loginOk = true;
-					r.getString();
-					character = r.getString();
+					incomingMessage.getString();
+					character = incomingMessage.getString();
 				} else {
 					loginFailed = true;
-					lastError = r.getString();
+					lastError = incomingMessage.getString();
 				}
 				return;
 			case ServerOp::CharacterData:
 				return;
 			case ServerOp::EnterWorldResponse:
-				if (r.getByte()) {
-					r.getString();
-					world.selfId = r.get<uint32_t>();
-					world.mapId = r.getString();
-					world.mapName = r.getString();
+				if (incomingMessage.getByte()) {
+					incomingMessage.getString();
+					world.selfId = incomingMessage.get<uint32_t>();
+					world.mapId = incomingMessage.getString();
+					world.mapName = incomingMessage.getString();
 					inWorld = true;
 				} else {
-					lastError = r.getString();
+					lastError = incomingMessage.getString();
 				}
 				return;
 			case ServerOp::Pong:
 			case ServerOp::Disconnect:
 				return;
 			case ServerOp::MapSlice:
-				lastSliceBytes = m.size();
+				lastSliceBytes = messageBytes.size();
 				break;
 			case ServerOp::MapDescription:
 			case ServerOp::FloorChange:
-				lastFullMapBytes = m.size();
+				lastFullMapBytes = messageBytes.size();
 				break;
 			default:
 				break;
 		}
-		ASSERT_TRUE(world.handle(op, r)) << "unhandled opcode " << int(op);
+		ASSERT_TRUE(world.handle(operation, incomingMessage)) << "unhandled opcode " << int(operation);
 	}
-	size_t count(ServerOp op) const { return std::count(ops.begin(), ops.end(), op); }
+	size_t count(ServerOp operation) const { return std::count(ops.begin(), ops.end(), operation); }
 };
 
 class World : public ::testing::Test
@@ -125,25 +125,25 @@ protected:
 	{
 		config.root = findDataRoot();
 		config.port = 0;
-		config.playerStepMs = 60;
+		config.playerStepMilliseconds = 60;
 		config.spawnMonsters = false;                       // tests create the monsters they need
 		config.starterItems = {{64, 50}, {66, 3}, {67, 1}}; // coins, potions, sword
-		playersDir = std::filesystem::temp_directory_path() / "g2d_test_players";
-		std::filesystem::remove_all(playersDir);
-		config.playersDir = playersDir.string();
+		playersDirectory = std::filesystem::temp_directory_path() / "g2d_test_players";
+		std::filesystem::remove_all(playersDirectory);
+		config.playersDirectory = playersDirectory.string();
 		// own accounts, independent of Data/accounts.txt (which is meant to be edited by hand)
-		auto res = accounts.parse(
+		auto result = accounts.parse(
 		    "test@example.com|TestPassword123|Knight|0\n"
 		    "player2@example.com|AnotherPassword456|Mage|1\n"
 		    "player3@example.com|ThirdPassword789|Ranger|3\n");
-		ASSERT_TRUE(res.ok) << res.error;
-		ASSERT_TRUE(res.warnings.empty());
+		ASSERT_TRUE(result.ok) << result.error;
+		ASSERT_TRUE(result.warnings.empty());
 		game = std::make_unique<Game>(io, config);
-		std::string err;
-		ASSERT_TRUE(game->init(err)) << err;
+		std::string error;
+		ASSERT_TRUE(game->init(error)) << error;
 		ASSERT_EQ(game->scripts().errorCount(), 0u);
 		server = std::make_unique<Server>(io, *game, accounts, config);
-		ASSERT_TRUE(server->listen(err)) << err;
+		ASSERT_TRUE(server->listen(error)) << error;
 		game->start();
 	}
 	void TearDown() override
@@ -157,14 +157,14 @@ protected:
 		io.run_for(200ms);
 		server.reset();
 		game.reset();
-		std::filesystem::remove_all(playersDir);
+		std::filesystem::remove_all(playersDirectory);
 	}
 
 	template <class P>
-	bool pump(P pred, std::chrono::milliseconds timeout = 5000ms)
+	bool pump(P predicate, std::chrono::milliseconds timeout = 5000ms)
 	{
 		const auto end = std::chrono::steady_clock::now() + timeout;
-		while (!pred()) {
+		while (!predicate()) {
 			if (std::chrono::steady_clock::now() > end) {
 				return false;
 			}
@@ -173,85 +173,85 @@ protected:
 		return true;
 	}
 
-	std::unique_ptr<TestClient> enter(const std::string& name, const std::string& pw)
+	std::unique_ptr<TestClient> enter(const std::string& name, const std::string& password)
 	{
-		auto c = std::make_unique<TestClient>(io, game->items(), game->assets());
-		c->connect(server->port());
-		c->login(name, pw);
-		EXPECT_TRUE(pump([&] { return c->loginOk || c->loginFailed; }));
-		if (!c->loginOk) {
-			return c;
+		auto client = std::make_unique<TestClient>(io, game->items(), game->assets());
+		client->connect(server->port());
+		client->login(name, password);
+		EXPECT_TRUE(pump([&] { return client->loginOk || client->loginFailed; }));
+		if (!client->loginOk) {
+			return client;
 		}
-		c->send(message(ClientOp::EnterWorldRequest));
-		EXPECT_TRUE(pump([&] { return c->inWorld && c->world.hasMap; }));
-		return c;
+		client->send(message(ClientOp::EnterWorldRequest));
+		EXPECT_TRUE(pump([&] { return client->inWorld && client->world.hasMap; }));
+		return client;
 	}
 
 	// One validated step through the server. Returns true if the server moved us.
-	bool step(TestClient& c, Direction d)
+	bool step(TestClient& client, Direction direction)
 	{
-		const Position before = c.world.center;
-		const size_t cancels = c.count(ServerOp::CancelWalk);
-		auto w = message(ClientOp::Walk);
-		w.addByte(uint8_t(d));
-		c.send(std::move(w));
-		pump([&] { return c.world.center != before || c.count(ServerOp::CancelWalk) > cancels; }, 3000ms);
+		const Position before = client.world.center;
+		const size_t cancels = client.count(ServerOp::CancelWalk);
+		auto outgoingMessage = message(ClientOp::Walk);
+		outgoingMessage.addByte(uint8_t(direction));
+		client.send(std::move(outgoingMessage));
+		pump([&] { return client.world.center != before || client.count(ServerOp::CancelWalk) > cancels; }, 3000ms);
 		io.run_for(10ms);
-		return c.world.center != before;
+		return client.world.center != before;
 	}
 
 	// BFS over the authoritative map, walking step by step; avoids triggering transitions on the way.
-	bool walkTo(TestClient& c, const Position& target)
+	bool walkTo(TestClient& client, const Position& target)
 	{
 		for (int attempt = 0; attempt < 200; ++attempt) {
-			const Position cur = c.world.center;
-			if (cur == target) {
+			const Position current = client.world.center;
+			if (current == target) {
 				return true;
 			}
 			Map* map = &game->map();
-			if (cur.z != target.z) {
+			if (current.z != target.z) {
 				return false;
 			}
-			std::unordered_map<Position, Position, PositionHash> prev;
-			std::deque<Position> q{cur};
-			prev[cur] = cur;
+			std::unordered_map<Position, Position, PositionHash> previous;
+			std::deque<Position> queue{current};
+			previous[current] = current;
 			bool found = false;
-			while (!q.empty() && !found) {
-				Position p = q.front();
-				q.pop_front();
-				for (int d = 0; d < 4; ++d) {
-					Position n = p.moved(Direction(d));
-					if (n == p || prev.count(n) || !Map::isValidPosition(n)) {
+			while (!queue.empty() && !found) {
+				Position position = queue.front();
+				queue.pop_front();
+				for (int directionIndex = 0; directionIndex < 4; ++directionIndex) {
+					Position neighbour = position.moved(Direction(directionIndex));
+					if (neighbour == position || previous.count(neighbour) || !Map::isValidPosition(neighbour)) {
 						continue;
 					}
-					const Tile* t = map->getTile(n);
-					if (!t || !t->isWalkable(game->items())) {
+					const Tile* tile = map->getTile(neighbour);
+					if (!tile || !tile->isWalkable(game->items())) {
 						continue;
 					}
-					if (n != target && (t->transitionItem() || t->hasCreatures())) {
+					if (neighbour != target && (tile->transitionItem() || tile->hasCreatures())) {
 						continue;
 					}
-					prev[n] = p;
-					if (n == target) {
+					previous[neighbour] = position;
+					if (neighbour == target) {
 						found = true;
 						break;
 					}
-					q.push_back(n);
+					queue.push_back(neighbour);
 				}
 			}
 			if (!found) {
 				return false;
 			}
-			Position n = target;
-			while (prev[n] != cur) {
-				n = prev[n];
+			Position nextStep = target;
+			while (previous[nextStep] != current) {
+				nextStep = previous[nextStep];
 			}
-			step(c, directionTo(cur, n));
-			if (c.world.center.z != cur.z) {
-				return c.world.center == target || true;
+			step(client, directionTo(current, nextStep));
+			if (client.world.center.z != current.z) {
+				return client.world.center == target || true;
 			}
 		}
-		return c.world.center == target;
+		return client.world.center == target;
 	}
 
 	asio::io_context io;
@@ -259,7 +259,7 @@ protected:
 	AccountStore accounts;
 	std::unique_ptr<Game> game;
 	std::unique_ptr<Server> server;
-	std::filesystem::path playersDir;
+	std::filesystem::path playersDirectory;
 };
 
 } // namespace
@@ -272,9 +272,9 @@ TEST_F(World, LoginRejectsBadCredentialsAndDuplicates)
 	auto bad2 = enter("nobody@example.com", "TestPassword123");
 	EXPECT_EQ(bad2->lastError, "Invalid login or password."); // same message: does not reveal which part was wrong
 
-	auto a = enter("test@example.com", "TestPassword123");
-	ASSERT_TRUE(a->inWorld);
-	EXPECT_EQ(a->character, "Knight");
+	auto client = enter("test@example.com", "TestPassword123");
+	ASSERT_TRUE(client->inWorld);
+	EXPECT_EQ(client->character, "Knight");
 	auto dup = enter("TEST@example.com", "TestPassword123");
 	EXPECT_TRUE(dup->loginFailed);
 	EXPECT_EQ(dup->lastError, "This account is already logged in.");
@@ -282,107 +282,119 @@ TEST_F(World, LoginRejectsBadCredentialsAndDuplicates)
 
 TEST_F(World, FullScenario)
 {
-	auto a = enter("test@example.com", "TestPassword123");
-	auto b = enter("player2@example.com", "AnotherPassword456");
-	ASSERT_TRUE(a->inWorld && b->inWorld);
-	EXPECT_EQ(a->world.mapId, "world");
-	const size_t fullBytes = a->lastFullMapBytes;
+	auto firstClient = enter("test@example.com", "TestPassword123");
+	auto secondClient = enter("player2@example.com", "AnotherPassword456");
+	ASSERT_TRUE(firstClient->inWorld && secondClient->inWorld);
+	EXPECT_EQ(firstClient->world.mapId, "world");
+	const size_t fullBytes = firstClient->lastFullMapBytes;
 	EXPECT_GT(fullBytes, 500u);
 
 	// each player sees the other
-	ASSERT_TRUE(pump(
-	    [&] { return a->world.creatures().count(b->world.selfId) && b->world.creatures().count(a->world.selfId); }));
+	ASSERT_TRUE(pump([&] {
+		return firstClient->world.creatures().count(secondClient->world.selfId) &&
+		       secondClient->world.creatures().count(firstClient->world.selfId);
+	}));
 
 	// walking: only slices are sent, much smaller than the full description
-	const Position start = a->world.center;
-	const size_t fullMaps = a->count(ServerOp::MapDescription);
-	ASSERT_TRUE(walkTo(*a, {14, 13, 7})) << a->world.center.str();
-	EXPECT_GT(a->world.slicesReceived, 0u);
-	EXPECT_EQ(a->count(ServerOp::MapDescription), fullMaps);
-	EXPECT_LT(a->lastSliceBytes, fullBytes / 4);
-	for (auto& [p, t] : a->world.tiles()) {
-		EXPECT_TRUE(canSee(a->world.center, p));
+	const Position start = firstClient->world.center;
+	const size_t fullMaps = firstClient->count(ServerOp::MapDescription);
+	ASSERT_TRUE(walkTo(*firstClient, {14, 13, 7})) << firstClient->world.center.str();
+	EXPECT_GT(firstClient->world.slicesReceived, 0u);
+	EXPECT_EQ(firstClient->count(ServerOp::MapDescription), fullMaps);
+	EXPECT_LT(firstClient->lastSliceBytes, fullBytes / 4);
+	for (auto& [position, tile] : firstClient->world.tiles()) {
+		EXPECT_TRUE(canSee(firstClient->world.center, position));
 	}
 	(void)start;
 
 	// B sees A's movement
 	ASSERT_TRUE(pump([&] {
-		auto& cs = b->world.creatures();
-		auto it = cs.find(a->world.selfId);
-		return it != cs.end() && it->second.pos == a->world.center;
+		auto& creatures = secondClient->world.creatures();
+		auto found = creatures.find(firstClient->world.selfId);
+		return found != creatures.end() && found->second.position == firstClient->world.center;
 	}));
 
 	// collision: the house wall at (12,10)
-	ASSERT_TRUE(walkTo(*a, {12, 11, 7}));
-	EXPECT_FALSE(step(*a, Direction::North));
-	EXPECT_EQ(a->world.center, (Position{12, 11, 7}));
-	EXPECT_GE(a->count(ServerOp::CancelWalk), 1u);
+	ASSERT_TRUE(walkTo(*firstClient, {12, 11, 7}));
+	EXPECT_FALSE(step(*firstClient, Direction::North));
+	EXPECT_EQ(firstClient->world.center, (Position{12, 11, 7}));
+	EXPECT_GE(firstClient->count(ServerOp::CancelWalk), 1u);
 
 	// stairs up into the tower (31,6,7) -> floor 6: a walk, not a teleport
-	const size_t effectsBefore = a->count(ServerOp::MagicEffect);
-	ASSERT_TRUE(walkTo(*a, {31, 6, 7}));
-	ASSERT_TRUE(pump([&] { return a->world.center.z == 6; })) << a->world.center.str();
-	EXPECT_EQ(a->world.center, (Position{32, 6, 6}));
-	EXPECT_GE(a->count(ServerOp::FloorChange), 1u);
-	EXPECT_EQ(a->count(ServerOp::MagicEffect), effectsBefore); // no teleport/puff effects
+	const size_t effectsBefore = firstClient->count(ServerOp::MagicEffect);
+	ASSERT_TRUE(walkTo(*firstClient, {31, 6, 7}));
+	ASSERT_TRUE(pump([&] { return firstClient->world.center.z == 6; })) << firstClient->world.center.str();
+	EXPECT_EQ(firstClient->world.center, (Position{32, 6, 6}));
+	EXPECT_GE(firstClient->count(ServerOp::FloorChange), 1u);
+	EXPECT_EQ(firstClient->count(ServerOp::MagicEffect), effectsBefore); // no teleport/puff effects
 	{
-		const auto* self = a->world.self();
+		const auto* self = firstClient->world.self();
 		ASSERT_NE(self, nullptr);
 		EXPECT_EQ(self->from, (Position{31, 6, 7})); // the client animates the step across floors
-		EXPECT_GT(self->walkMs, 0);
+		EXPECT_GT(self->walkMilliseconds, 0);
 	}
 	// stairs down (32,7,6) -> back to floor 7, in front of the stairs up
-	ASSERT_TRUE(walkTo(*a, {32, 7, 6}));
-	ASSERT_TRUE(pump([&] { return a->world.center.z == 7; }));
-	EXPECT_EQ(a->world.center, (Position{31, 7, 7}));
+	ASSERT_TRUE(walkTo(*firstClient, {32, 7, 6}));
+	ASSERT_TRUE(pump([&] { return firstClient->world.center.z == 7; }));
+	EXPECT_EQ(firstClient->world.center, (Position{31, 7, 7}));
 
 	// hole into the cave and ladder back up (ladder is "used", not stepped)
-	ASSERT_TRUE(walkTo(*a, {14, 21, 7}));
-	ASSERT_TRUE(pump([&] { return a->world.center.z == 8; }));
-	EXPECT_EQ(a->world.center, (Position{13, 20, 8}));
-	for (auto& [p, t] : a->world.tiles()) {
-		EXPECT_GE(p.z, 6); // underground view: floors z-2..z+2
+	ASSERT_TRUE(walkTo(*firstClient, {14, 21, 7}));
+	ASSERT_TRUE(pump([&] { return firstClient->world.center.z == 8; }));
+	EXPECT_EQ(firstClient->world.center, (Position{13, 20, 8}));
+	for (auto& [position, tile] : firstClient->world.tiles()) {
+		EXPECT_GE(position.z, 6); // underground view: floors z-2..z+2
 	}
-	ASSERT_TRUE(walkTo(*a, {15, 21, 8}));
+	ASSERT_TRUE(walkTo(*firstClient, {15, 21, 8}));
 	{
-		auto w = message(ClientOp::Use);
-		w.addPosition({15, 21, 8});
-		a->send(std::move(w));
+		auto outgoingMessage = message(ClientOp::Use);
+		outgoingMessage.addPosition({15, 21, 8});
+		firstClient->send(std::move(outgoingMessage));
 	}
-	ASSERT_TRUE(pump([&] { return a->world.center.z == 7; }));
-	EXPECT_EQ(a->world.center, (Position{15, 22, 7}));
+	ASSERT_TRUE(pump([&] { return firstClient->world.center.z == 7; }));
+	EXPECT_EQ(firstClient->world.center, (Position{15, 22, 7}));
 
 	// one world map: the road east of town leads straight into the forest, streamed in slices only
-	const size_t descriptionsBefore = a->count(ServerOp::MapDescription);
-	ASSERT_TRUE(walkTo(*a, {52, 16, 7})) << a->world.center.str();
-	EXPECT_EQ(a->count(ServerOp::MapDescription), descriptionsBefore);
-	EXPECT_EQ(a->world.mapId, "world");
-	EXPECT_EQ(a->world.creatures().count(b->world.selfId), 0u);
-	ASSERT_TRUE(pump([&] { return b->world.creatures().count(a->world.selfId) == 0; })); // B lost sight of A
-	ASSERT_TRUE(walkTo(*a, {38, 14, 7})) << a->world.center.str();
-	EXPECT_EQ(a->count(ServerOp::MapDescription), descriptionsBefore);
+	const size_t descriptionsBefore = firstClient->count(ServerOp::MapDescription);
+	ASSERT_TRUE(walkTo(*firstClient, {52, 16, 7})) << firstClient->world.center.str();
+	EXPECT_EQ(firstClient->count(ServerOp::MapDescription), descriptionsBefore);
+	EXPECT_EQ(firstClient->world.mapId, "world");
+	EXPECT_EQ(firstClient->world.creatures().count(secondClient->world.selfId), 0u);
+	ASSERT_TRUE(pump(
+	    [&] { return secondClient->world.creatures().count(firstClient->world.selfId) == 0; })); // B lost sight of A
+	// out of sight, but both still know each other: coming back sends only the id
+	EXPECT_EQ(firstClient->world.knownCreatures().count(secondClient->world.selfId), 1u);
+	EXPECT_EQ(secondClient->world.knownCreatures().count(firstClient->world.selfId), 1u);
+	{
+		Player* knight = game->getPlayerByName("Knight");
+		ASSERT_NE(knight, nullptr);
+		EXPECT_TRUE(knight->knownCreatures.contains(secondClient->world.selfId));
+		EXPECT_TRUE(knight->knownCreatures.contains(firstClient->world.selfId));
+	}
+	ASSERT_TRUE(walkTo(*firstClient, {38, 14, 7})) << firstClient->world.center.str();
+	EXPECT_EQ(firstClient->count(ServerOp::MapDescription), descriptionsBefore);
 
 	// Lua reacted to world events
-	Player* pa = game->getPlayerByName("Knight");
-	ASSERT_NE(pa, nullptr);
-	EXPECT_EQ(pa->storage["logins"], 1);
-	EXPECT_GT(pa->storage["steps"], 20);
+	Player* knight = game->getPlayerByName("Knight");
+	ASSERT_NE(knight, nullptr);
+	EXPECT_EQ(knight->storage["logins"], 1);
+	EXPECT_GT(knight->storage["steps"], 20);
 	EXPECT_EQ(game->scripts().errorCount(), 0u);
 	EXPECT_EQ(game->npcIds().size(), 2u);
 
 	// B walks next to A and both still see each other after the round trip
-	ASSERT_TRUE(walkTo(*b, {36, 14, 7}));
-	ASSERT_TRUE(pump([&] { return a->world.creatures().count(b->world.selfId) == 1; }));
+	ASSERT_TRUE(walkTo(*secondClient, {36, 14, 7}));
+	ASSERT_TRUE(pump([&] { return firstClient->world.creatures().count(secondClient->world.selfId) == 1; }));
 
 	// chat + Lua command
 	{
-		auto w = message(ClientOp::Say);
-		w.addString("!steps");
-		a->send(std::move(w));
+		auto outgoingMessage = message(ClientOp::Say);
+		outgoingMessage.addString("!steps");
+		firstClient->send(std::move(outgoingMessage));
 	}
 	ASSERT_TRUE(pump([&] {
-		for (auto& l : a->world.chat) {
-			if (l.text.find("You walked") == 0) {
+		for (auto& line : firstClient->world.chat) {
+			if (line.text.find("You walked") == 0) {
 				return true;
 			}
 		}
@@ -396,64 +408,81 @@ TEST_F(World, FullScenario)
 
 TEST_F(World, ProtocolViolationDisconnects)
 {
-	auto c = std::make_unique<TestClient>(io, game->items(), game->assets());
-	c->connect(server->port());
-	auto w = message(ClientOp::Walk); // walk before login
-	w.addByte(0);
-	c->send(std::move(w));
-	EXPECT_TRUE(pump([&] { return c->closed; }));
+	auto client = std::make_unique<TestClient>(io, game->items(), game->assets());
+	client->connect(server->port());
+	auto outgoingMessage = message(ClientOp::Walk); // walk before login
+	outgoingMessage.addByte(0);
+	client->send(std::move(outgoingMessage));
+	EXPECT_TRUE(pump([&] { return client->closed; }));
 }
 
 TEST_F(World, MonstersChaseFightAndDie)
 {
-	auto a = enter("test@example.com", "TestPassword123");
-	ASSERT_TRUE(a->inWorld);
-	ASSERT_TRUE(walkTo(*a, {20, 15, 7})) << a->world.center.str(); // dirt road, outside the protection zone
-	Player* p = game->getPlayerByName("Knight");
-	ASSERT_NE(p, nullptr);
-	EXPECT_EQ(a->world.stats.level, 1);
-	EXPECT_EQ(a->world.stats.maxHealth, 100u);
+	auto client = enter("test@example.com", "TestPassword123");
+	ASSERT_TRUE(client->inWorld);
+	ASSERT_TRUE(walkTo(*client, {20, 15, 7})) << client->world.center.str(); // dirt road, outside the protection zone
+	Player* player = game->getPlayerByName("Knight");
+	ASSERT_NE(player, nullptr);
+	EXPECT_EQ(client->world.stats.level, 1);
+	EXPECT_EQ(client->world.stats.maxHealth, 100u);
 
 	// a wolf spawned behind the house wall finds a path around it and attacks
 	Monster* wolf = game->createMonster("Wolf", {26, 12, 7});
 	ASSERT_NE(wolf, nullptr);
 	const uint32_t wolfId = wolf->id();
-	ASSERT_TRUE(pump([&] { return a->world.creatures().count(wolfId) == 1; }));
-	EXPECT_EQ(a->world.creatures().at(wolfId).info.type, CreatureType::Monster);
+	ASSERT_TRUE(pump([&] { return client->world.creatures().count(wolfId) == 1; }));
+	EXPECT_EQ(client->world.creatures().at(wolfId).info.type, CreatureType::Monster);
 	ASSERT_TRUE(pump(
 	    [&] {
-		    Creature* w = game->getCreature(wolfId);
-		    return w && w->pos.isAdjacent(p->pos);
+		    Creature* wolf = game->getCreature(wolfId);
+		    return wolf && wolf->position.isAdjacent(player->position);
 	    },
 	    10000ms));
-	ASSERT_TRUE(pump([&] { return a->world.stats.health < 100 || a->count(ServerOp::MagicEffect) > 3; }, 10000ms));
+	ASSERT_TRUE(
+	    pump([&] { return client->world.stats.health < 100 || client->count(ServerOp::MagicEffect) > 3; }, 10000ms));
 	game->removeCreature(wolfId);
-	ASSERT_TRUE(pump([&] { return a->world.creatures().count(wolfId) == 0; }));
+	ASSERT_TRUE(pump([&] { return client->world.creatures().count(wolfId) == 0; }));
 
 	// the player kills a rat: target confirmation, damage text, health bar updates, experience, corpse
 	Monster* rat = game->createMonster("Rat", {21, 15, 7});
 	ASSERT_NE(rat, nullptr);
 	const uint32_t ratId = rat->id();
-	const Position ratPos = rat->pos;
-	ASSERT_TRUE(pump([&] { return a->world.creatures().count(ratId) == 1; }));
+	const Position ratPosition = rat->position;
+	ASSERT_TRUE(pump([&] { return client->world.creatures().count(ratId) == 1; }));
+	EXPECT_EQ(client->world.knownCreatures().count(ratId), 1u);
 	{
-		auto w = message(ClientOp::Attack);
-		w.add<uint32_t>(ratId);
-		a->send(std::move(w));
+		// a creature the client was never sent cannot be attacked
+		Monster* unseen = game->createMonster("Rat", {53, 16, 7}); // in the forest, far out of sight
+		ASSERT_NE(unseen, nullptr);
+		EXPECT_FALSE(player->knownCreatures.contains(unseen->id()));
+		auto attackMessage = message(ClientOp::Attack);
+		attackMessage.add<uint32_t>(unseen->id());
+		client->send(std::move(attackMessage));
+		ASSERT_TRUE(pump([&] {
+			return std::any_of(client->world.chat.begin(), client->world.chat.end(),
+			                   [](auto& line) { return line.text == "Target not found."; });
+		}));
+		EXPECT_EQ(player->attackTarget, 0u);
+		game->removeCreature(unseen->id());
+	}
+	{
+		auto outgoingMessage = message(ClientOp::Attack);
+		outgoingMessage.add<uint32_t>(ratId);
+		client->send(std::move(outgoingMessage));
 	}
 	ASSERT_TRUE(pump([&] { return game->getCreature(ratId) == nullptr; }, 30000ms));
-	ASSERT_TRUE(pump([&] { return a->world.creatures().count(ratId) == 0 && a->world.attackTarget == 0; }));
-	EXPECT_GE(a->count(ServerOp::AttackTarget), 2u); // confirmed, then cleared on death
-	EXPECT_GE(a->count(ServerOp::AnimatedText), 1u);
-	EXPECT_GE(a->count(ServerOp::CreatureHealth), 1u);
-	ASSERT_TRUE(pump([&] { return a->world.stats.experience >= 8; }));
-	EXPECT_EQ(p->experience, 8u);
-	const Tile* corpseTile = game->map().getTile(ratPos); // the rat may have moved: search near it
+	ASSERT_TRUE(pump([&] { return client->world.creatures().count(ratId) == 0 && client->world.attackTarget == 0; }));
+	EXPECT_GE(client->count(ServerOp::AttackTarget), 2u); // confirmed, then cleared on death
+	EXPECT_GE(client->count(ServerOp::AnimatedText), 1u);
+	EXPECT_GE(client->count(ServerOp::CreatureHealth), 1u);
+	ASSERT_TRUE(pump([&] { return client->world.stats.experience >= 8; }));
+	EXPECT_EQ(player->experience, 8u);
+	const Tile* corpseTile = game->map().getTile(ratPosition); // the rat may have moved: search near it
 	bool corpse = corpseTile && std::any_of(corpseTile->items().begin(), corpseTile->items().end(),
-	                                        [](auto& it) { return it.typeId == 90; });
-	game->map().forEachTile([&](const Tile& t) {
-		for (auto& it : t.items()) {
-			if (it.typeId == 90) {
+	                                        [](auto& item) { return item.typeId == 90; });
+	game->map().forEachTile([&](const Tile& tile) {
+		for (auto& item : tile.items()) {
+			if (item.typeId == 90) {
 				corpse = true;
 			}
 		}
@@ -464,32 +493,33 @@ TEST_F(World, MonstersChaseFightAndDie)
 	{
 		auto npcs = game->npcIds();
 		ASSERT_FALSE(npcs.empty());
-		game->playerAttack(p->id(), npcs.front());
-		EXPECT_EQ(p->attackTarget, 0u);
+		game->playerAttack(player->id(), npcs.front());
+		EXPECT_EQ(player->attackTarget, 0u);
 	}
 
 	// death: back to the temple with full health, losing 10% experience
 	Monster* killer = game->createMonster("Skeleton", {22, 15, 7});
 	ASSERT_NE(killer, nullptr);
-	p->experience = 1000;
-	game->changeHealth(*p, killer, -10000);
-	EXPECT_EQ(p->pos, game->map().spawn);
-	EXPECT_EQ(p->health, p->maxHealth);
-	EXPECT_EQ(p->experience, 900u);
-	EXPECT_EQ(p->level, 4); // 900 exp: level 4 (600..999)
-	ASSERT_TRUE(pump([&] { return a->world.center == game->map().spawn && a->world.stats.experience == 900; }));
+	player->experience = 1000;
+	game->changeHealth(*player, killer, -10000);
+	EXPECT_EQ(player->position, game->map().spawn);
+	EXPECT_EQ(player->health, player->maxHealth);
+	EXPECT_EQ(player->experience, 900u);
+	EXPECT_EQ(player->level, 4); // 900 exp: level 4 (600..999)
+	ASSERT_TRUE(
+	    pump([&] { return client->world.center == game->map().spawn && client->world.stats.experience == 900; }));
 	EXPECT_EQ(game->scripts().errorCount(), 0u);
 }
 
 // Inventory: starter items, split / merge between slots, drop on the ground, pick up, use a potion.
 TEST_F(World, InventoryDragDropAndUse)
 {
-	auto a = enter("test@example.com", "TestPassword123");
-	ASSERT_TRUE(a->inWorld);
-	ASSERT_TRUE(pump([&] { return a->world.inventoryVersion > 0; }));
+	auto client = enter("test@example.com", "TestPassword123");
+	ASSERT_TRUE(client->inWorld);
+	ASSERT_TRUE(pump([&] { return client->world.inventoryVersion > 0; }));
 	auto slotOf = [&](uint16_t id) -> int {
-		for (size_t slot = 0; slot < a->world.inventory.slotCount(); ++slot) {
-			if (a->world.inventory.slot(slot) && a->world.inventory.slot(slot)->typeId == id) {
+		for (size_t slot = 0; slot < client->world.inventory.slotCount(); ++slot) {
+			if (client->world.inventory.slot(slot) && client->world.inventory.slot(slot)->typeId == id) {
 				return int(slot);
 			}
 		}
@@ -497,62 +527,65 @@ TEST_F(World, InventoryDragDropAndUse)
 	};
 	const int coins = slotOf(64);
 	ASSERT_GE(coins, 0);
-	EXPECT_EQ(a->world.inventory.slot(coins)->count, 50);
+	EXPECT_EQ(client->world.inventory.slot(coins)->count, 50);
 	auto move = [&](const ItemLocation& from, const ItemLocation& to, uint16_t count) {
-		const uint64_t version = a->world.inventoryVersion;
-		const size_t tileUpdates = a->count(ServerOp::TileUpdate);
-		auto w = message(ClientOp::MoveItem);
-		writeItemLocation(w, from);
-		writeItemLocation(w, to);
-		w.add<uint16_t>(count);
-		a->send(std::move(w));
-		return pump(
-		    [&] { return a->world.inventoryVersion != version || a->count(ServerOp::TileUpdate) != tileUpdates; });
+		const uint64_t version = client->world.inventoryVersion;
+		const size_t tileUpdates = client->count(ServerOp::TileUpdate);
+		auto outgoingMessage = message(ClientOp::MoveItem);
+		writeItemLocation(outgoingMessage, from);
+		writeItemLocation(outgoingMessage, to);
+		outgoingMessage.add<uint16_t>(count);
+		client->send(std::move(outgoingMessage));
+		return pump([&] {
+			return client->world.inventoryVersion != version || client->count(ServerOp::TileUpdate) != tileUpdates;
+		});
 	};
 	const uint8_t freeSlot = 19;
 	ASSERT_TRUE(move(ItemLocation::inventory(uint8_t(coins)), ItemLocation::inventory(freeSlot), 20)); // split
-	ASSERT_TRUE(pump([&] { return a->world.inventory.slot(freeSlot) && a->world.inventory.slot(coins)->count == 30; }));
+	ASSERT_TRUE(pump(
+	    [&] { return client->world.inventory.slot(freeSlot) && client->world.inventory.slot(coins)->count == 30; }));
 	ASSERT_TRUE(move(ItemLocation::inventory(freeSlot), ItemLocation::inventory(uint8_t(coins)), 0)); // merge back
-	ASSERT_TRUE(
-	    pump([&] { return !a->world.inventory.slot(freeSlot) && a->world.inventory.slot(coins)->count == 50; }));
+	ASSERT_TRUE(pump(
+	    [&] { return !client->world.inventory.slot(freeSlot) && client->world.inventory.slot(coins)->count == 50; }));
 
 	// drop 10 coins on the own tile, then pick them up into the free slot
-	const Position here = a->world.center;
+	const Position here = client->world.center;
 	ASSERT_TRUE(move(ItemLocation::inventory(uint8_t(coins)), ItemLocation::world(here), 10));
 	ASSERT_TRUE(pump([&] {
-		const NetTile* tile = a->world.tile(here);
+		const NetTile* tile = client->world.tile(here);
 		return tile && !tile->items.empty() && tile->items.back().id == 64 && tile->items.back().count == 10;
 	}));
 	EXPECT_EQ(game->map().getTile(here)->items().back().count, 10);
 	ASSERT_TRUE(move(ItemLocation::world(here, 64), ItemLocation::inventory(freeSlot), 0));
-	ASSERT_TRUE(
-	    pump([&] { return a->world.inventory.slot(freeSlot) && a->world.inventory.slot(freeSlot)->count == 10; }));
+	ASSERT_TRUE(pump(
+	    [&] { return client->world.inventory.slot(freeSlot) && client->world.inventory.slot(freeSlot)->count == 10; }));
 	EXPECT_NE(game->map().getTile(here)->items().back().typeId, 64);
 
 	// a potion heals and is consumed
 	const int potions = slotOf(66);
 	ASSERT_GE(potions, 0);
-	Player* p = game->getPlayerByName("Knight");
-	ASSERT_NE(p, nullptr);
-	game->changeHealth(*p, nullptr, -60);
-	const int damaged = p->health;
+	Player* player = game->getPlayerByName("Knight");
+	ASSERT_NE(player, nullptr);
+	game->changeHealth(*player, nullptr, -60);
+	const int damaged = player->health;
 	auto use = message(ClientOp::UseInventoryItem);
 	writeItemLocation(use, ItemLocation::inventory(uint8_t(potions)));
-	a->send(std::move(use));
-	ASSERT_TRUE(pump([&] { return a->world.inventory.slot(potions) && a->world.inventory.slot(potions)->count == 2; }));
-	EXPECT_GT(p->health, damaged);
+	client->send(std::move(use));
+	ASSERT_TRUE(pump(
+	    [&] { return client->world.inventory.slot(potions) && client->world.inventory.slot(potions)->count == 2; }));
+	EXPECT_GT(player->health, damaged);
 
 	// the inventory is saved with the character
-	game->savePlayer(*p);
+	game->savePlayer(*player);
 	{
 		sol::state lua;
-		const sol::table save = lua.script_file((playersDir / "Knight.lua").string());
+		const sol::table save = lua.script_file((playersDirectory / "Knight.lua").string());
 		EXPECT_EQ(save.get<sol::table>("inventory").size(), 4u); // coins, 10 coins, potions, sword
 	}
-	const int64_t logins = p->storage.at("logins");
+	const int64_t logins = player->storage.at("logins");
 
 	// after logging in again the saved inventory and storage come back (and no new starter items)
-	a.reset();
+	client.reset();
 	ASSERT_TRUE(pump([&] { return game->getPlayerByName("Knight") == nullptr; }));
 	auto again = enter("test@example.com", "TestPassword123");
 	ASSERT_TRUE(again->inWorld);
@@ -562,38 +595,38 @@ TEST_F(World, InventoryDragDropAndUse)
 		stacks += again->world.inventory.slot(slot) ? 1 : 0;
 	}
 	EXPECT_EQ(stacks, 4u);
-	p = game->getPlayerByName("Knight");
-	ASSERT_NE(p, nullptr);
-	EXPECT_EQ(p->storage.at("logins"), logins + 1);
+	player = game->getPlayerByName("Knight");
+	ASSERT_NE(player, nullptr);
+	EXPECT_EQ(player->storage.at("logins"), logins + 1);
 }
 
 // Monsters and NPCs nobody can see do not think; a ranged monster shows its missile.
 TEST_F(World, UnseenCreaturesSkipAiAndMissilesAreSent)
 {
-	auto a = enter("test@example.com", "TestPassword123");
-	ASSERT_TRUE(a->inWorld);
-	ASSERT_TRUE(walkTo(*a, {20, 15, 7})) << a->world.center.str();
-	Player* p = game->getPlayerByName("Knight");
-	ASSERT_NE(p, nullptr);
+	auto client = enter("test@example.com", "TestPassword123");
+	ASSERT_TRUE(client->inWorld);
+	ASSERT_TRUE(walkTo(*client, {20, 15, 7})) << client->world.center.str();
+	Player* player = game->getPlayerByName("Knight");
+	ASSERT_NE(player, nullptr);
 
 	Monster* unseenWolf = game->createMonster("Wolf", {53, 16, 7}); // in the forest, far out of sight
 	ASSERT_NE(unseenWolf, nullptr);
 	const uint32_t unseenWolfId = unseenWolf->id();
-	const Position unseenWolfStart = unseenWolf->pos;
+	const Position unseenWolfStart = unseenWolf->position;
 	io.run_for(1500ms);
 	unseenWolf = static_cast<Monster*>(game->getCreature(unseenWolfId));
 	ASSERT_NE(unseenWolf, nullptr);
-	EXPECT_EQ(unseenWolf->pos, unseenWolfStart);
+	EXPECT_EQ(unseenWolf->position, unseenWolfStart);
 	EXPECT_EQ(unseenWolf->nextThinkAt, Creature::Clock::time_point{}); // never ran its AI
 	game->removeCreature(unseenWolfId);
 
 	Monster* spider = game->createMonster("Cave Spider", {23, 15, 7});
 	ASSERT_NE(spider, nullptr);
 	const uint32_t spiderId = spider->id();
-	ASSERT_TRUE(pump([&] { return a->count(ServerOp::DistanceEffect) > 0; }, 15000ms));
-	ASSERT_FALSE(a->world.missiles.empty());
-	EXPECT_EQ(a->world.missiles.back().type, game->assets().missileId("energy-bolt").value());
-	EXPECT_EQ(a->world.missiles.back().to, p->pos);
+	ASSERT_TRUE(pump([&] { return client->count(ServerOp::DistanceEffect) > 0; }, 15000ms));
+	ASSERT_FALSE(client->world.missiles.empty());
+	EXPECT_EQ(client->world.missiles.back().type, game->assets().missileId("energy-bolt").value());
+	EXPECT_EQ(client->world.missiles.back().to, player->position);
 	game->removeCreature(spiderId);
 }
 
@@ -601,11 +634,11 @@ TEST_F(World, UnseenCreaturesSkipAiAndMissilesAreSent)
 // off removes them again. Items that do not fit the slot are refused.
 TEST_F(World, EquipmentChangesStats)
 {
-	auto a = enter("test@example.com", "TestPassword123");
-	ASSERT_TRUE(a->inWorld);
-	ASSERT_TRUE(pump([&] { return a->world.inventoryVersion > 0 && a->world.stats.maxHealth > 0; }));
-	Player* p = game->getPlayerByName("Knight");
-	ASSERT_NE(p, nullptr);
+	auto client = enter("test@example.com", "TestPassword123");
+	ASSERT_TRUE(client->inWorld);
+	ASSERT_TRUE(pump([&] { return client->world.inventoryVersion > 0 && client->world.stats.maxHealth > 0; }));
+	Player* player = game->getPlayerByName("Knight");
+	ASSERT_NE(player, nullptr);
 	const ItemType* sword = game->items().findByName("short sword");
 	const ItemType* ring = game->items().findByName("ring of vitality");
 	ASSERT_NE(sword, nullptr);
@@ -615,57 +648,88 @@ TEST_F(World, EquipmentChangesStats)
 	ASSERT_GT(sword->attributes.attack, 0);
 
 	int swordSlot = -1;
-	for (size_t slot = 0; slot < p->inventory.slotCount(); ++slot) {
-		if (p->inventory.slot(slot) && p->inventory.slot(slot)->typeId == sword->id) {
+	for (size_t slot = 0; slot < player->inventory.slotCount(); ++slot) {
+		if (player->inventory.slot(slot) && player->inventory.slot(slot)->typeId == sword->id) {
 			swordSlot = int(slot);
 		}
 	}
 	ASSERT_GE(swordSlot, 0);
 	auto moveItem = [&](const ItemLocation& from, const ItemLocation& to) {
-		auto w = message(ClientOp::MoveItem);
-		writeItemLocation(w, from);
-		writeItemLocation(w, to);
-		w.add<uint16_t>(0);
-		a->send(std::move(w));
+		auto outgoingMessage = message(ClientOp::MoveItem);
+		writeItemLocation(outgoingMessage, from);
+		writeItemLocation(outgoingMessage, to);
+		outgoingMessage.add<uint16_t>(0);
+		client->send(std::move(outgoingMessage));
 	};
 
 	// the wrong slot is refused
 	moveItem(ItemLocation::inventory(uint8_t(swordSlot)), ItemLocation::equipment(EquipSlot::Head));
 	io.run_for(200ms);
-	EXPECT_FALSE(p->equipment.slot(EquipSlot::Head).has_value());
+	EXPECT_FALSE(player->equipment.slot(EquipSlot::Head).has_value());
 
 	// the weapon slot takes it, the attack goes up on the server and the client
 	moveItem(ItemLocation::inventory(uint8_t(swordSlot)), ItemLocation::equipment(EquipSlot::Weapon));
-	ASSERT_TRUE(pump([&] { return a->world.equipment.slot(EquipSlot::Weapon).has_value(); }));
-	EXPECT_FALSE(p->inventory.slot(swordSlot).has_value());
-	EXPECT_EQ(p->bonus.attack, sword->attributes.attack);
-	ASSERT_TRUE(pump([&] { return a->world.stats.attack == sword->attributes.attack; }));
+	ASSERT_TRUE(pump([&] { return client->world.equipment.slot(EquipSlot::Weapon).has_value(); }));
+	EXPECT_FALSE(player->inventory.slot(swordSlot).has_value());
+	EXPECT_EQ(player->bonus.attack, sword->attributes.attack);
+	ASSERT_TRUE(pump([&] { return client->world.stats.attack == sword->attributes.attack; }));
 
 	// a ring adds max health
-	const uint32_t healthBefore = p->maxHealth;
-	ASSERT_EQ(game->giveItem(*p, Item(ring->id, 1)), 1);
+	const uint32_t healthBefore = player->maxHealth;
+	ASSERT_EQ(game->giveItem(*player, Item(ring->id, 1)), 1);
 	int ringSlot = -1;
-	for (size_t slot = 0; slot < p->inventory.slotCount(); ++slot) {
-		if (p->inventory.slot(slot) && p->inventory.slot(slot)->typeId == ring->id) {
+	for (size_t slot = 0; slot < player->inventory.slotCount(); ++slot) {
+		if (player->inventory.slot(slot) && player->inventory.slot(slot)->typeId == ring->id) {
 			ringSlot = int(slot);
 		}
 	}
 	ASSERT_GE(ringSlot, 0);
-	game->addExperience(*p, 1000); // the ring needs level 2 (Lua/events/equipment.lua)
+	game->addExperience(*player, 1000); // the ring needs level 2 (Lua/events/equipment.lua)
 	auto use = message(ClientOp::UseInventoryItem);
 	writeItemLocation(use, ItemLocation::inventory(uint8_t(ringSlot))); // using wearable items puts them on
-	a->send(std::move(use));
-	ASSERT_TRUE(pump([&] { return p->equipment.slot(EquipSlot::Ring).has_value(); }));
-	EXPECT_GT(p->maxHealth, healthBefore);
+	client->send(std::move(use));
+	ASSERT_TRUE(pump([&] { return player->equipment.slot(EquipSlot::Ring).has_value(); }));
+	EXPECT_GT(player->maxHealth, healthBefore);
 
 	// taking the sword off (into any free inventory slot) removes its attack; worn items are saved
 	auto takeOff = message(ClientOp::UseInventoryItem);
 	writeItemLocation(takeOff, ItemLocation::equipment(EquipSlot::Weapon));
-	a->send(std::move(takeOff));
-	ASSERT_TRUE(pump([&] { return !p->equipment.slot(EquipSlot::Weapon).has_value(); }));
-	EXPECT_EQ(p->bonus.attack, 0);
-	game->savePlayer(*p);
+	client->send(std::move(takeOff));
+	ASSERT_TRUE(pump([&] { return !player->equipment.slot(EquipSlot::Weapon).has_value(); }));
+	EXPECT_EQ(player->bonus.attack, 0);
+	game->savePlayer(*player);
 	sol::state lua;
-	const sol::table save = lua.script_file((playersDir / "Knight.lua").string());
+	const sol::table save = lua.script_file((playersDirectory / "Knight.lua").string());
 	EXPECT_EQ(save["equipment"]["ring"]["id"].get<int>(), int(ring->id));
+}
+
+// A target that goes out of sight is lost (with a message); it stays known, so it comes back as its id.
+TEST_F(World, AttackTargetLostOutOfSight)
+{
+	auto client = enter("test@example.com", "TestPassword123");
+	ASSERT_TRUE(client->inWorld);
+	ASSERT_TRUE(walkTo(*client, {20, 15, 7})) << client->world.center.str();
+	Player* player = game->getPlayerByName("Knight");
+	ASSERT_NE(player, nullptr);
+	Monster* rat = game->createMonster("Rat", {23, 15, 7});
+	ASSERT_NE(rat, nullptr);
+	const uint32_t ratId = rat->id();
+	ASSERT_TRUE(pump([&] { return client->world.creatures().count(ratId) == 1; }));
+	{
+		auto attackMessage = message(ClientOp::Attack);
+		attackMessage.add<uint32_t>(ratId);
+		client->send(std::move(attackMessage));
+	}
+	ASSERT_TRUE(pump([&] { return player->attackTarget == ratId; }));
+
+	ASSERT_TRUE(game->teleportCreature(*player, {52, 16, 7})); // the forest, far out of sight
+	EXPECT_EQ(player->attackTarget, 0u);
+	ASSERT_TRUE(pump([&] {
+		return client->world.attackTarget == 0 && client->world.creatures().count(ratId) == 0 &&
+		       std::any_of(client->world.chat.begin(), client->world.chat.end(),
+		                   [](auto& line) { return line.text == "Target lost."; });
+	}));
+	EXPECT_EQ(client->world.knownCreatures().count(ratId), 1u);
+	EXPECT_TRUE(player->knownCreatures.contains(ratId));
+	game->removeCreature(ratId);
 }

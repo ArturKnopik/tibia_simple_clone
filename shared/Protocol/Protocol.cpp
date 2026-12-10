@@ -4,110 +4,136 @@
 
 namespace g2d {
 
-void writeCreature(NetworkMessage& w, const CreatureInfo& c)
+void writeCreature(NetworkMessage& message, const CreatureInfo& creature, bool known, uint32_t forget)
 {
-	w.add<uint32_t>(c.id);
-	w.addString(c.name);
-	w.addByte(static_cast<uint8_t>(c.type));
-	w.add<uint16_t>(c.outfit);
-	w.addByte(static_cast<uint8_t>(c.dir));
-	w.add<uint16_t>(c.stepMs);
-	w.addByte(c.health);
+	if (known) {
+		message.addByte(CREATURE_KNOWN);
+		message.add<uint32_t>(creature.id);
+	} else {
+		message.addByte(CREATURE_UNKNOWN);
+		message.add<uint32_t>(forget);
+		message.add<uint32_t>(creature.id);
+		message.addString(creature.name);
+		message.addByte(static_cast<uint8_t>(creature.type));
+	}
+	message.add<uint16_t>(creature.outfit);
+	message.addByte(static_cast<uint8_t>(creature.direction));
+	message.add<uint16_t>(creature.stepMilliseconds);
+	message.addByte(creature.health);
 }
 
-CreatureInfo readCreature(NetworkMessage& r)
+NetCreature readCreature(NetworkMessage& message)
 {
-	CreatureInfo c;
-	c.id = r.get<uint32_t>();
-	c.name = r.getString(64);
-	uint8_t t = r.getByte();
-	if (t > 2) {
-		throw ProtocolError("bad creature type");
+	NetCreature netCreature;
+	CreatureInfo& creature = netCreature.info;
+	const uint8_t kind = message.getByte();
+	if (kind == CREATURE_KNOWN) {
+		netCreature.known = true;
+		creature.id = message.get<uint32_t>();
+	} else if (kind == CREATURE_UNKNOWN) {
+		netCreature.forget = message.get<uint32_t>();
+		creature.id = message.get<uint32_t>();
+		creature.name = message.getString(64);
+		const uint8_t type = message.getByte();
+		if (type > 2) {
+			throw ProtocolError("bad creature type");
+		}
+		creature.type = static_cast<CreatureType>(type);
+	} else {
+		throw ProtocolError("bad creature marker");
 	}
-	c.type = static_cast<CreatureType>(t);
-	c.outfit = r.get<uint16_t>();
-	uint8_t d = r.getByte();
-	if (!isValidDirection(d)) {
+	if (creature.id == 0) {
+		throw ProtocolError("bad creature id");
+	}
+	creature.outfit = message.get<uint16_t>();
+	const uint8_t direction = message.getByte();
+	if (!isValidDirection(direction)) {
 		throw ProtocolError("bad direction");
 	}
-	c.dir = static_cast<Direction>(d);
-	c.stepMs = r.get<uint16_t>();
-	c.health = r.getByte();
-	if (c.health > 100) {
+	creature.direction = static_cast<Direction>(direction);
+	creature.stepMilliseconds = message.get<uint16_t>();
+	creature.health = message.getByte();
+	if (creature.health > 100) {
 		throw ProtocolError("bad health");
 	}
-	return c;
+	return netCreature;
 }
 
-void writeTileContent(NetworkMessage& w, const Tile& tile, const std::function<const CreatureInfo*(uint32_t)>& lookup)
+void writeTileContent(NetworkMessage& message, const Tile& tile, const CreatureEncoder& creatures)
 {
 	const auto& items = tile.items();
-	const size_t n = std::min(items.size(), MAX_ITEMS_PER_TILE);
-	w.addByte(static_cast<uint8_t>(n));
-	w.addByte(tile.flags);
-	for (size_t i = 0; i < n; ++i) {
-		w.add<uint16_t>(items[i].typeId);
-		w.add<uint16_t>(items[i].count);
-		w.addByte(uint8_t((items[i].transition ? NET_ITEM_TRANSITION : 0) | (items[i].actionId ? NET_ITEM_ACTION : 0)));
+	const size_t itemCount = std::min(items.size(), MAX_ITEMS_PER_TILE);
+	message.addByte(static_cast<uint8_t>(itemCount));
+	message.addByte(tile.flags);
+	for (size_t i = 0; i < itemCount; ++i) {
+		message.add<uint16_t>(items[i].typeId);
+		message.add<uint16_t>(items[i].count);
+		message.addByte(
+		    uint8_t((items[i].transition ? NET_ITEM_TRANSITION : 0) | (items[i].actionId ? NET_ITEM_ACTION : 0)));
 	}
-	std::vector<const CreatureInfo*> cs;
+	std::vector<const CreatureInfo*> sentCreatures;
 	for (uint32_t id : tile.creatures()) {
-		if (auto* c = lookup ? lookup(id) : nullptr; c && cs.size() < MAX_CREATURES_PER_TILE) {
-			cs.push_back(c);
+		const CreatureInfo* creature = creatures.lookup ? creatures.lookup(id) : nullptr;
+		if (creature && sentCreatures.size() < MAX_CREATURES_PER_TILE) {
+			sentCreatures.push_back(creature);
 		}
 	}
-	w.addByte(static_cast<uint8_t>(cs.size()));
-	for (auto* c : cs) {
-		writeCreature(w, *c);
+	message.addByte(static_cast<uint8_t>(sentCreatures.size()));
+	for (const CreatureInfo* creature : sentCreatures) {
+		if (creatures.write) {
+			creatures.write(message, *creature);
+		} else {
+			writeCreature(message, *creature, false);
+		}
 	}
 }
 
 // Tile body after its item count byte (the count doubles as the area marker in decodeArea).
-static NetTile readTileBody(NetworkMessage& r, uint8_t itemCount)
+static NetTile readTileBody(NetworkMessage& message, uint8_t itemCount)
 {
 	if (itemCount > MAX_ITEMS_PER_TILE) {
 		throw ProtocolError("too many items on tile");
 	}
 	NetTile tile;
-	tile.tileFlags = r.getByte();
+	tile.tileFlags = message.getByte();
 	tile.items.resize(itemCount);
 	for (auto& item : tile.items) {
-		item.id = r.get<uint16_t>();
-		item.count = r.get<uint16_t>();
-		item.flags = r.getByte();
+		item.id = message.get<uint16_t>();
+		item.count = message.get<uint16_t>();
+		item.flags = message.getByte();
 	}
-	const uint8_t creatureCount = r.getByte();
+	const uint8_t creatureCount = message.getByte();
 	if (creatureCount > MAX_CREATURES_PER_TILE) {
 		throw ProtocolError("too many creatures on tile");
 	}
 	for (uint8_t i = 0; i < creatureCount; ++i) {
-		tile.creatures.push_back(readCreature(r));
+		tile.creatures.push_back(readCreature(message));
 	}
 	return tile;
 }
 
-void writeItemLocation(NetworkMessage& w, const ItemLocation& location)
+void writeItemLocation(NetworkMessage& message, const ItemLocation& location)
 {
-	w.addByte(static_cast<uint8_t>(location.type));
+	message.addByte(static_cast<uint8_t>(location.type));
 	if (location.type == ItemLocationType::World) {
-		w.addPosition(location.position);
-		w.add<uint16_t>(location.itemId);
+		message.addPosition(location.position);
+		message.add<uint16_t>(location.itemId);
 	} else {
-		w.addByte(location.slot);
+		message.addByte(location.slot);
 	}
 }
 
-ItemLocation readItemLocation(NetworkMessage& r)
+ItemLocation readItemLocation(NetworkMessage& message)
 {
 	ItemLocation location;
-	const uint8_t type = r.getByte();
+	const uint8_t type = message.getByte();
 	if (type == uint8_t(ItemLocationType::World)) {
 		location.type = ItemLocationType::World;
-		location.position = r.getPosition();
-		location.itemId = r.get<uint16_t>();
+		location.position = message.getPosition();
+		location.itemId = message.get<uint16_t>();
 	} else if (type == uint8_t(ItemLocationType::Inventory) || type == uint8_t(ItemLocationType::Equipment)) {
 		location.type = static_cast<ItemLocationType>(type);
-		location.slot = r.getByte();
+		location.slot = message.getByte();
 		if (location.type == ItemLocationType::Equipment && !isValidEquipSlot(location.slot)) {
 			throw ProtocolError("bad equipment slot");
 		}
@@ -117,64 +143,67 @@ ItemLocation readItemLocation(NetworkMessage& r)
 	return location;
 }
 
-NetTile readTileContent(NetworkMessage& r) { return readTileBody(r, r.getByte()); }
+NetTile readTileContent(NetworkMessage& message) { return readTileBody(message, message.getByte()); }
 
-static bool tileHasContent(const Tile* t) { return t && (!t->items().empty() || t->hasCreatures() || t->flags); }
+static bool tileHasContent(const Tile* tile)
+{
+	return tile && (!tile->items().empty() || tile->hasCreatures() || tile->flags);
+}
 
-void encodeArea(NetworkMessage& w, const Map& map, int x0, int y0, int z, int areaW, int h,
-                const std::function<const CreatureInfo*(uint32_t)>& lookup)
+void encodeArea(NetworkMessage& message, const Map& map, int originX, int originY, int floor, int areaWidth,
+                int areaHeight, const CreatureEncoder& creatures)
 {
 	uint32_t skip = 0;
 	auto flush = [&] {
 		while (skip > 0) {
-			const uint16_t n = static_cast<uint16_t>(std::min<uint32_t>(skip, 0xFFFF));
-			w.addByte(AREA_SKIP);
-			w.add<uint16_t>(n);
-			skip -= n;
+			const uint16_t skipChunk = static_cast<uint16_t>(std::min<uint32_t>(skip, 0xFFFF));
+			message.addByte(AREA_SKIP);
+			message.add<uint16_t>(skipChunk);
+			skip -= skipChunk;
 		}
 	};
-	forEachAreaPosition(x0, y0, z, areaW, h, [&](int x, int y, int nz) {
-		const Tile* t = nullptr;
+	forEachAreaPosition(originX, originY, floor, areaWidth, areaHeight, [&](int x, int y, int tileFloor) {
+		const Tile* tile = nullptr;
 		if (x >= 0 && y >= 0 && x <= 0xFFFF && y <= 0xFFFF) {
-			t = map.getTile(Position{uint16_t(x), uint16_t(y), uint8_t(nz)});
+			tile = map.getTile(Position{uint16_t(x), uint16_t(y), uint8_t(tileFloor)});
 		}
-		if (!tileHasContent(t)) {
+		if (!tileHasContent(tile)) {
 			++skip;
 			return;
 		}
 		flush();
-		writeTileContent(w, *t, lookup);
+		writeTileContent(message, *tile, creatures);
 	});
 	flush();
 }
 
-void decodeArea(NetworkMessage& r, int x0, int y0, int z, int areaW, int h,
+void decodeArea(NetworkMessage& message, int originX, int originY, int floor, int areaWidth, int areaHeight,
                 const std::function<void(const Position&, NetTile&&)>& onTile)
 {
 	uint32_t skip = 0;
-	forEachAreaPosition(x0, y0, z, areaW, h, [&](int x, int y, int nz) {
+	forEachAreaPosition(originX, originY, floor, areaWidth, areaHeight, [&](int x, int y, int tileFloor) {
 		const bool valid = x >= 0 && y >= 0 && x <= MAX_COORDINATE && y <= MAX_COORDINATE;
-		const Position p{uint16_t(valid ? x : 0), uint16_t(valid ? y : 0), uint8_t(nz)};
+		const Position position{uint16_t(valid ? x : 0), uint16_t(valid ? y : 0), uint8_t(tileFloor)};
 		if (skip == 0) {
 			// peek marker
-			uint8_t marker = r.getByte();
+			const uint8_t marker = message.getByte();
 			if (marker == AREA_SKIP) {
-				skip = r.get<uint16_t>();
+				skip = message.get<uint16_t>();
 				if (skip == 0) {
 					throw ProtocolError("zero skip");
 				}
 			} else {
 				// the marker was the item count of a non-empty tile
-				NetTile t = readTileBody(r, marker);
+				NetTile tile = readTileBody(message, marker);
 				if (valid) {
-					onTile(p, std::move(t));
+					onTile(position, std::move(tile));
 				}
 				return;
 			}
 		}
 		--skip;
 		if (valid) {
-			onTile(p, NetTile{});
+			onTile(position, NetTile{});
 		}
 	});
 	if (skip != 0) {

@@ -15,12 +15,12 @@ constexpr int WHEEL_LINES = 3;
 void breakWord(const Theme& theme, std::string_view word, float width, std::vector<std::string>& rows)
 {
 	std::string piece;
-	for (char c : word) {
-		if (!piece.empty() && textWidth(theme, piece + c, theme.textSize) > width) {
+	for (char character : word) {
+		if (!piece.empty() && textWidth(theme, piece + character, theme.textSize) > width) {
 			rows.push_back(piece);
 			piece.clear();
 		}
-		piece.push_back(c);
+		piece.push_back(character);
 	}
 	if (!piece.empty()) {
 		rows.push_back(piece);
@@ -32,10 +32,10 @@ std::vector<std::string> wrapText(const Theme& theme, const std::string& text, f
 {
 	std::vector<std::string> rows;
 	std::string current;
-	size_t pos = 0;
-	while (pos <= text.size()) {
-		const size_t space = std::min(text.find(' ', pos), text.size());
-		const std::string word = text.substr(pos, space - pos);
+	size_t position = 0;
+	while (position <= text.size()) {
+		const size_t space = std::min(text.find(' ', position), text.size());
+		const std::string word = text.substr(position, space - position);
 		const std::string candidate = current.empty() ? word : current + ' ' + word;
 		if (textWidth(theme, candidate, theme.textSize) <= width) {
 			current = candidate;
@@ -50,7 +50,7 @@ std::vector<std::string> wrapText(const Theme& theme, const std::string& text, f
 			current = rows.back();
 			rows.pop_back();
 		}
-		pos = space + 1;
+		position = space + 1;
 	}
 	rows.push_back(current);
 	return rows;
@@ -98,30 +98,32 @@ std::vector<TextLog::Row> TextLog::visibleRows(const Theme& theme, size_t maxRow
 	const int last = int(m_lines.size()) - 1 - m_scroll;
 	for (int i = last; i >= 0 && rows.size() < maxRows; --i) {
 		const auto wrapped = wrapText(theme, m_lines[size_t(i)].text, width);
-		for (auto it = wrapped.rbegin(); it != wrapped.rend() && rows.size() < maxRows; ++it) {
-			rows.push_back({*it, m_lines[size_t(i)].color});
+		for (auto reverseLine = wrapped.rbegin(); reverseLine != wrapped.rend() && rows.size() < maxRows;
+		     ++reverseLine) {
+			rows.push_back({*reverseLine, m_lines[size_t(i)].color});
 		}
 	}
 	std::reverse(rows.begin(), rows.end());
 	return rows;
 }
 
-void TextLog::onDraw(const DrawContext& ctx) const
+void TextLog::onDraw(const DrawContext& context) const
 {
-	const Theme& th = ctx.theme;
-	const sf::FloatRect r = globalBounds();
-	drawBevel(ctx.target, r, th.input, th.dark, th.light);
-	const float rowHeight = lineHeight(th, th.textSize) + 1.f;
-	const size_t maxRows = size_t(std::max(0.f, (r.size.y - 2.f * INNER_PAD) / rowHeight));
-	const auto rows = visibleRows(th, maxRows);
-	float y = r.position.y + r.size.y - INNER_PAD - rowHeight * float(rows.size());
+	const Theme& theme = context.theme;
+	const sf::FloatRect rectangle = globalBounds();
+	drawBevel(context.target, rectangle, theme.input, theme.dark, theme.light);
+	const float rowHeight = lineHeight(theme, theme.textSize) + 1.f;
+	const size_t maxRows = size_t(std::max(0.f, (rectangle.size.y - 2.f * INNER_PAD) / rowHeight));
+	const auto rows = visibleRows(theme, maxRows);
+	float y = rectangle.position.y + rectangle.size.y - INNER_PAD - rowHeight * float(rows.size());
 	for (const Row& row : rows) {
-		drawString(ctx.target, th, row.text, {r.position.x + INNER_PAD, y}, th.textSize, row.color);
+		drawString(context.target, theme, row.text, {rectangle.position.x + INNER_PAD, y}, theme.textSize, row.color);
 		y += rowHeight;
 	}
 	if (m_scroll > 0) {
-		drawStringIn(ctx.target, th, "[scrolled]", {{r.position.x, r.position.y + 2.f}, {r.size.x - INNER_PAD, 0.f}},
-		             th.textSize - 3, th.textDisabled, Align::Right);
+		drawStringIn(context.target, theme, "[scrolled]",
+		             {{rectangle.position.x, rectangle.position.y + 2.f}, {rectangle.size.x - INNER_PAD, 0.f}},
+		             theme.textSize - 3, theme.textDisabled, Align::Right);
 	}
 }
 

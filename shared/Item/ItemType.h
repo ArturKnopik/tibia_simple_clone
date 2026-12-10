@@ -21,8 +21,8 @@ enum class ItemKind : uint8_t
 };
 constexpr int ITEM_KIND_COUNT = 5;
 
-const char* itemKindName(ItemKind k);
-bool parseItemKind(const std::string& s, ItemKind& out);
+const char* itemKindName(ItemKind kind);
+bool parseItemKind(const std::string& text, ItemKind& out);
 
 constexpr uint16_t DEFAULT_MAX_STACK = 100; // used when items.json sets no "defaultMaxStack"
 
@@ -31,7 +31,7 @@ struct SpriteRef
 	std::string sheet; // key into ItemTypes::sheets
 	int index = 0;     // cell index in the sheet (row-major)
 	int frames = 1;    // animation frames (consecutive cells)
-	int frameMs = 250;
+	int frameMilliseconds = 250;
 	int width = 1; // size in tiles; larger sprites extend up/left from the tile (classic 2D MMO style)
 	int height = 1;
 };
@@ -87,7 +87,7 @@ public:
 	{
 		return id < m_typesById.size() && m_typesById[id].id == id && id != 0 ? &m_typesById[id] : nullptr;
 	}
-	void add(const ItemType& t);
+	void add(const ItemType& itemType);
 	// First type with this name (case-insensitive), null when there is none.
 	const ItemType* findByName(const std::string& name) const;
 	uint16_t nextFreeId() const;
@@ -107,12 +107,12 @@ public:
 	uint32_t hash() const { return m_hash; }   // content hash of all files, for the client/server check
 
 private:
-	bool loadDocument(const JsonDocument& doc, std::string& error);
+	bool loadDocument(const JsonDocument& document, std::string& error);
 
 	std::vector<ItemType> m_typesById;
 	uint32_t m_hash = 0;
 };
 
-uint32_t fnv1a(const void* data, size_t len, uint32_t h = 2166136261u);
+uint32_t fnv1a(const void* data, size_t length, uint32_t hash = 2166136261u);
 
 } // namespace g2d

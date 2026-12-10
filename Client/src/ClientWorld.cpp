@@ -12,13 +12,13 @@ constexpr size_t MAX_ANIMATED_TEXTS = 64;
 constexpr size_t MAX_MISSILES = 64;
 constexpr auto SPEECH_DURATION = std::chrono::seconds(4);
 
-Direction readDirection(NetworkMessage& r)
+Direction readDirection(NetworkMessage& incomingMessage)
 {
-	const uint8_t d = r.getByte();
-	if (!isValidDirection(d)) {
+	const uint8_t directionValue = incomingMessage.getByte();
+	if (!isValidDirection(directionValue)) {
 		throw ProtocolError("bad direction");
 	}
-	return static_cast<Direction>(d);
+	return static_cast<Direction>(directionValue);
 }
 
 } // namespace
@@ -32,63 +32,94 @@ void ClientWorld::addChat(std::string text, MessageType type)
 	}
 }
 
-void ClientWorld::placeCreature(const CreatureInfo& info, const Position& p)
+const CreatureInfo& ClientWorld::learnCreature(const NetCreature& creature)
 {
-	auto [it, inserted] = m_creatures.try_emplace(info.id);
-	ClientCreature& c = it->second;
-	c.info = info;
-	if (inserted || c.pos != p) { // keep a running walk animation when the position is unchanged
-		c.pos = c.from = p;
-		c.walkMs = 0;
+	if (creature.known) {
+		auto knownEntry = m_known.find(creature.info.id);
+		if (knownEntry == m_known.end()) {
+			throw ProtocolError("creature not known");
+		}
+		CreatureInfo& info = knownEntry->second; // name and type stay; the rest may have changed
+		info.outfit = creature.info.outfit;
+		info.direction = creature.info.direction;
+		info.stepMilliseconds = creature.info.stepMilliseconds;
+		info.health = creature.info.health;
+		return info;
+	}
+	if (creature.forget) {
+		if (creature.forget == selfId || !m_known.erase(creature.forget)) {
+			throw ProtocolError("bad creature to forget");
+		}
+		m_creatures.erase(creature.forget);
+	}
+	CreatureInfo& info = m_known[creature.info.id] = creature.info;
+	if (m_known.size() > MAX_KNOWN_CREATURES) {
+		throw ProtocolError("too many known creatures");
+	}
+	return info;
+}
+
+void ClientWorld::placeCreature(const NetCreature& creature, const Position& position)
+{
+	const CreatureInfo& info = learnCreature(creature);
+	auto [placedEntry, inserted] = m_creatures.try_emplace(info.id);
+	ClientCreature& placed = placedEntry->second;
+	placed.info = info;
+	if (inserted || placed.position != position) { // keep a running walk animation when the position is unchanged
+		placed.position = placed.from = position;
+		placed.walkMilliseconds = 0;
 	}
 }
 
-void ClientWorld::setTile(const Position& p, NetTile&& t)
+void ClientWorld::setTile(const Position& position, NetTile&& tile)
 {
-	for (auto& info : t.creatures) {
-		placeCreature(info, p);
+	for (auto& creature : tile.creatures) {
+		placeCreature(creature, position);
 	}
-	t.creatures.clear();
-	if (t.items.empty() && t.tileFlags == 0) {
-		m_tiles.erase(p);
+	tile.creatures.clear();
+	if (tile.items.empty() && tile.tileFlags == 0) {
+		m_tiles.erase(position);
 	} else {
-		m_tiles[p] = std::move(t);
+		m_tiles[position] = std::move(tile);
 	}
 	++tilesReceived;
 }
 
-void ClientWorld::readArea(NetworkMessage& r, int x0, int y0, int w, int h)
+void ClientWorld::readArea(NetworkMessage& incomingMessage, int originX, int originY, int areaWidth, int areaHeight)
 {
-	decodeArea(r, x0, y0, center.z, w, h, [&](const Position& p, NetTile&& t) { setTile(p, std::move(t)); });
+	decodeArea(incomingMessage, originX, originY, center.z, areaWidth, areaHeight,
+	           [&](const Position& position, NetTile&& tile) { setTile(position, std::move(tile)); });
 }
 
 void ClientWorld::purgeOutOfView()
 {
-	std::erase_if(m_tiles, [&](auto& kv) { return !canSee(center, kv.first); });
-	std::erase_if(m_creatures, [&](auto& kv) { return kv.first != selfId && !canSee(center, kv.second.pos); });
+	std::erase_if(m_tiles, [&](auto& tileEntry) { return !canSee(center, tileEntry.first); });
+	std::erase_if(m_creatures, [&](auto& creatureEntry) {
+		return creatureEntry.first != selfId && !canSee(center, creatureEntry.second.position);
+	});
 }
 
 void ClientWorld::clearWorld()
 {
 	m_tiles.clear();
-	std::erase_if(m_creatures, [&](auto& kv) { return kv.first != selfId; });
+	std::erase_if(m_creatures, [&](auto& creatureEntry) { return creatureEntry.first != selfId; });
 }
 
-bool ClientWorld::isBlocked(const Position& p) const
+bool ClientWorld::isBlocked(const Position& position) const
 {
-	const NetTile* t = tile(p);
-	if (!t || t->items.empty()) {
+	const NetTile* netTile = tile(position);
+	if (!netTile || netTile->items.empty()) {
 		return true;
 	}
-	const ItemType* ground = m_types.get(t->items.front().id);
+	const ItemType* ground = m_types.get(netTile->items.front().id);
 	if (!ground || ground->kind != ItemKind::Ground) {
 		return true;
 	}
-	const bool blockingItem = std::any_of(t->items.begin(), t->items.end(), [&](const NetItem& it) {
-		const ItemType* type = m_types.get(it.id);
+	const bool blockingItem = std::any_of(netTile->items.begin(), netTile->items.end(), [&](const NetItem& item) {
+		const ItemType* type = m_types.get(item.id);
 		return type && type->blocking;
 	});
-	return blockingItem || (t->tileFlags & 4) != 0;
+	return blockingItem || (netTile->tileFlags & 4) != 0;
 }
 
 int ClientWorld::firstVisibleFloor() const
@@ -97,8 +128,8 @@ int ClientWorld::firstVisibleFloor() const
 	const int first = center.z > SURFACE_Z ? std::max(0, int(center.z) - 2) : 0;
 	for (int z = int(center.z) - 1; z >= first; --z) {
 		const int offset = int(center.z) - z;
-		const NetTile* t = tile({uint16_t(center.x + offset), uint16_t(center.y + offset), uint8_t(z)});
-		if (t && !t->items.empty()) {
+		const NetTile* netTile = tile({uint16_t(center.x + offset), uint16_t(center.y + offset), uint8_t(z)});
+		if (netTile && !netTile->items.empty()) {
 			return z + 1;
 		}
 	}
@@ -107,70 +138,70 @@ int ClientWorld::firstVisibleFloor() const
 
 // ------------------------------------------------------------------ message dispatch
 
-bool ClientWorld::handle(ServerOp op, NetworkMessage& r)
+bool ClientWorld::handle(ServerOp operation, NetworkMessage& incomingMessage)
 {
-	switch (op) {
+	switch (operation) {
 		case ServerOp::MapDescription:
 		case ServerOp::FloorChange:
-			onFullMap(r);
+			onFullMap(incomingMessage);
 			break;
 		case ServerOp::MapSlice:
-			onMapSlice(r);
+			onMapSlice(incomingMessage);
 			break;
 		case ServerOp::TileUpdate:
-			onTileUpdate(r);
+			onTileUpdate(incomingMessage);
 			break;
 		case ServerOp::CreatureAdd:
-			onCreatureAdd(r);
+			onCreatureAdd(incomingMessage);
 			break;
 		case ServerOp::CreatureRemove:
-			onCreatureRemove(r);
+			onCreatureRemove(incomingMessage);
 			break;
 		case ServerOp::CreatureMove:
-			onCreatureMove(r);
+			onCreatureMove(incomingMessage);
 			break;
 		case ServerOp::CreatureTurn:
-			onCreatureTurn(r);
+			onCreatureTurn(incomingMessage);
 			break;
 		case ServerOp::CreatureSay:
-			onCreatureSay(r);
+			onCreatureSay(incomingMessage);
 			break;
 		case ServerOp::CancelWalk:
-			onCancelWalk(r);
+			onCancelWalk(incomingMessage);
 			break;
 		case ServerOp::CreatureHealth:
-			onCreatureHealth(r);
+			onCreatureHealth(incomingMessage);
 			break;
 		case ServerOp::AttackTarget:
-			attackTarget = r.get<uint32_t>();
-			r.expectEnd();
+			attackTarget = incomingMessage.get<uint32_t>();
+			incomingMessage.expectEnd();
 			break;
 		case ServerOp::MagicEffect:
-			onMagicEffect(r);
+			onMagicEffect(incomingMessage);
 			break;
 		case ServerOp::TextMessage:
-			onTextMessage(r);
+			onTextMessage(incomingMessage);
 			break;
 		case ServerOp::AnimatedText:
-			onAnimatedText(r);
+			onAnimatedText(incomingMessage);
 			break;
 		case ServerOp::PlayerStats:
-			onPlayerStats(r);
+			onPlayerStats(incomingMessage);
 			break;
 		case ServerOp::DistanceEffect:
-			onDistanceEffect(r);
+			onDistanceEffect(incomingMessage);
 			break;
 		case ServerOp::InventoryContent:
-			onInventoryContent(r);
+			onInventoryContent(incomingMessage);
 			break;
 		case ServerOp::InventorySlot:
-			onInventorySlot(r);
+			onInventorySlot(incomingMessage);
 			break;
 		case ServerOp::EquipmentContent:
-			onEquipmentContent(r);
+			onEquipmentContent(incomingMessage);
 			break;
 		case ServerOp::EquipmentSlot:
-			onEquipmentSlot(r);
+			onEquipmentSlot(incomingMessage);
 			break;
 		default:
 			return false;
@@ -180,89 +211,87 @@ bool ClientWorld::handle(ServerOp op, NetworkMessage& r)
 
 // ------------------------------------------------------------------ map
 
-void ClientWorld::onFullMap(NetworkMessage& r)
+void ClientWorld::onFullMap(NetworkMessage& incomingMessage)
 {
-	center = r.getPosition();
+	center = incomingMessage.getPosition();
 	clearWorld();
-	readArea(r, int(center.x) - VIEW_LEFT, int(center.y) - VIEW_TOP, VIEW_W, VIEW_H);
-	r.expectEnd();
+	readArea(incomingMessage, int(center.x) - VIEW_LEFT, int(center.y) - VIEW_TOP, VIEW_WIDTH, VIEW_HEIGHT);
+	incomingMessage.expectEnd();
 	// after a floor step the own walk animation keeps running (the position already matches)
-	if (auto it = m_creatures.find(selfId); it != m_creatures.end() && it->second.pos != center) {
-		it->second.pos = it->second.from = center;
-		it->second.walkMs = 0;
+	if (auto found = m_creatures.find(selfId); found != m_creatures.end() && found->second.position != center) {
+		found->second.position = found->second.from = center;
+		found->second.walkMilliseconds = 0;
 	}
 	hasMap = true;
 	walkPending = false;
 }
 
-void ClientWorld::onMapSlice(NetworkMessage& r)
+void ClientWorld::onMapSlice(NetworkMessage& incomingMessage)
 {
-	if (r.getPosition() != center) {
+	if (incomingMessage.getPosition() != center) {
 		throw ProtocolError("map slice for unexpected position");
 	}
-	const int x0 = int(int32_t(r.get<uint32_t>()));
-	const int y0 = int(int32_t(r.get<uint32_t>()));
-	const int w = r.getByte(), h = r.getByte();
-	if (w > VIEW_W || h > VIEW_H) {
+	const int originX = int(int32_t(incomingMessage.get<uint32_t>()));
+	const int originY = int(int32_t(incomingMessage.get<uint32_t>()));
+	const int areaWidth = incomingMessage.getByte(), areaHeight = incomingMessage.getByte();
+	if (areaWidth > VIEW_WIDTH || areaHeight > VIEW_HEIGHT) {
 		throw ProtocolError("slice too large");
 	}
-	readArea(r, x0, y0, w, h);
-	r.expectEnd();
+	readArea(incomingMessage, originX, originY, areaWidth, areaHeight);
+	incomingMessage.expectEnd();
 	++slicesReceived;
 }
 
-void ClientWorld::onTileUpdate(NetworkMessage& r)
+void ClientWorld::onTileUpdate(NetworkMessage& incomingMessage)
 {
-	const Position p = r.getPosition();
-	NetTile t = readTileContent(r);
-	r.expectEnd();
-	if (canSee(center, p)) {
-		setTile(p, std::move(t));
+	const Position position = incomingMessage.getPosition();
+	NetTile tile = readTileContent(incomingMessage);
+	incomingMessage.expectEnd();
+	if (canSee(center, position)) {
+		setTile(position, std::move(tile));
 	}
 }
 
 // ------------------------------------------------------------------ creatures
 
-void ClientWorld::onCreatureAdd(NetworkMessage& r)
+void ClientWorld::onCreatureAdd(NetworkMessage& message)
 {
-	const Position p = r.getPosition();
-	const CreatureInfo info = readCreature(r);
-	r.expectEnd();
-	ClientCreature& c = m_creatures[info.id];
-	c.info = info;
-	c.pos = c.from = p;
-	c.walkMs = 0;
+	const Position position = message.getPosition();
+	const NetCreature creature = readCreature(message);
+	message.expectEnd();
+	const CreatureInfo& info = learnCreature(creature);
+	ClientCreature& added = m_creatures[info.id];
+	added.info = info;
+	added.position = added.from = position;
+	added.walkMilliseconds = 0;
 }
 
-void ClientWorld::onCreatureRemove(NetworkMessage& r)
+void ClientWorld::onCreatureRemove(NetworkMessage& message)
 {
-	const uint32_t id = r.get<uint32_t>();
-	r.expectEnd();
+	const uint32_t id = message.get<uint32_t>();
+	message.expectEnd();
 	if (id != selfId) {
-		m_creatures.erase(id);
-	}
-	if (id == attackTarget) {
-		attackTarget = 0;
+		m_creatures.erase(id); // out of view; it stays known (the attack target is cleared by the server)
 	}
 }
 
-void ClientWorld::onCreatureMove(NetworkMessage& r)
+void ClientWorld::onCreatureMove(NetworkMessage& incomingMessage)
 {
-	const uint32_t id = r.get<uint32_t>();
-	const Position from = r.getPosition(), to = r.getPosition();
-	const Direction dir = readDirection(r);
-	const uint16_t ms = r.get<uint16_t>();
-	r.expectEnd();
-	auto it = m_creatures.find(id);
-	if (it == m_creatures.end()) {
+	const uint32_t id = incomingMessage.get<uint32_t>();
+	const Position from = incomingMessage.getPosition(), to = incomingMessage.getPosition();
+	const Direction direction = readDirection(incomingMessage);
+	const uint16_t stepMilliseconds = incomingMessage.get<uint16_t>();
+	incomingMessage.expectEnd();
+	auto found = m_creatures.find(id);
+	if (found == m_creatures.end()) {
 		return; // unknown creature: ignore (the server sends an add when it comes into view)
 	}
-	ClientCreature& c = it->second;
-	c.from = c.pos == from ? from : c.pos;
-	c.pos = to;
-	c.info.dir = dir;
-	c.walkStart = ClientClock::now();
-	c.walkMs = ms;
+	ClientCreature& creature = found->second;
+	creature.from = creature.position == from ? from : creature.position;
+	creature.position = to;
+	creature.info.direction = direction;
+	creature.walkStart = ClientClock::now();
+	creature.walkMilliseconds = stepMilliseconds;
 	if (id == selfId) {
 		center = to;
 		walkPending = false;
@@ -270,50 +299,50 @@ void ClientWorld::onCreatureMove(NetworkMessage& r)
 	}
 }
 
-void ClientWorld::onCreatureTurn(NetworkMessage& r)
+void ClientWorld::onCreatureTurn(NetworkMessage& incomingMessage)
 {
-	const uint32_t id = r.get<uint32_t>();
-	const Direction dir = readDirection(r);
-	r.expectEnd();
-	if (auto it = m_creatures.find(id); it != m_creatures.end()) {
-		it->second.info.dir = dir;
+	const uint32_t id = incomingMessage.get<uint32_t>();
+	const Direction direction = readDirection(incomingMessage);
+	incomingMessage.expectEnd();
+	if (auto found = m_creatures.find(id); found != m_creatures.end()) {
+		found->second.info.direction = direction;
 	}
 }
 
-void ClientWorld::onCreatureSay(NetworkMessage& r)
+void ClientWorld::onCreatureSay(NetworkMessage& incomingMessage)
 {
-	const uint32_t id = r.get<uint32_t>();
-	std::string name = r.getString(64);
-	r.getPosition();
-	std::string text = r.getString(255);
-	r.expectEnd();
-	if (auto it = m_creatures.find(id); it != m_creatures.end()) {
-		it->second.speech = text;
-		it->second.speechUntil = ClientClock::now() + SPEECH_DURATION;
+	const uint32_t id = incomingMessage.get<uint32_t>();
+	std::string name = incomingMessage.getString(64);
+	incomingMessage.getPosition();
+	std::string text = incomingMessage.getString(255);
+	incomingMessage.expectEnd();
+	if (auto found = m_creatures.find(id); found != m_creatures.end()) {
+		found->second.speech = text;
+		found->second.speechUntil = ClientClock::now() + SPEECH_DURATION;
 	}
 	addChat(name + ": " + text, MessageType::Speech);
 }
 
-void ClientWorld::onCancelWalk(NetworkMessage& r)
+void ClientWorld::onCancelWalk(NetworkMessage& incomingMessage)
 {
-	const Direction dir = readDirection(r);
-	r.expectEnd();
+	const Direction direction = readDirection(incomingMessage);
+	incomingMessage.expectEnd();
 	walkPending = false;
-	if (auto it = m_creatures.find(selfId); it != m_creatures.end()) {
-		it->second.info.dir = dir;
+	if (auto found = m_creatures.find(selfId); found != m_creatures.end()) {
+		found->second.info.direction = direction;
 	}
 }
 
-void ClientWorld::onCreatureHealth(NetworkMessage& r)
+void ClientWorld::onCreatureHealth(NetworkMessage& incomingMessage)
 {
-	const uint32_t id = r.get<uint32_t>();
-	const uint8_t health = r.getByte();
-	r.expectEnd();
+	const uint32_t id = incomingMessage.get<uint32_t>();
+	const uint8_t health = incomingMessage.getByte();
+	incomingMessage.expectEnd();
 	if (health > 100) {
 		throw ProtocolError("bad health");
 	}
-	if (auto it = m_creatures.find(id); it != m_creatures.end()) {
-		it->second.info.health = health;
+	if (auto found = m_creatures.find(id); found != m_creatures.end()) {
+		found->second.info.health = health;
 	}
 }
 
@@ -321,10 +350,10 @@ void ClientWorld::onCreatureHealth(NetworkMessage& r)
 
 std::chrono::milliseconds ClientMissile::flightTime() const
 {
-	const int dx = int(to.x) - int(from.x);
-	const int dy = int(to.y) - int(from.y);
-	const double tiles = std::max(1.0, std::sqrt(double(dx * dx + dy * dy)));
-	return std::chrono::milliseconds(int64_t(tiles * double(msPerTile)));
+	const int deltaX = int(to.x) - int(from.x);
+	const int deltaY = int(to.y) - int(from.y);
+	const double tiles = std::max(1.0, std::sqrt(double(deltaX * deltaX + deltaY * deltaY)));
+	return std::chrono::milliseconds(int64_t(tiles * double(millisecondsPerTile)));
 }
 
 void ClientWorld::pruneEffects(ClientClock::time_point now)
@@ -333,81 +362,82 @@ void ClientWorld::pruneEffects(ClientClock::time_point now)
 	std::erase_if(missiles, [&](const ClientMissile& missile) { return now - missile.start >= missile.flightTime(); });
 }
 
-void ClientWorld::onMagicEffect(NetworkMessage& r)
+void ClientWorld::onMagicEffect(NetworkMessage& incomingMessage)
 {
-	const Position p = r.getPosition();
-	const EffectId id = r.getByte();
-	r.expectEnd();
+	const Position position = incomingMessage.getPosition();
+	const EffectId id = incomingMessage.getByte();
+	incomingMessage.expectEnd();
 	const AnimationType* effect = m_assets.effect(id);
 	if (!effect) {
 		throw ProtocolError("unknown effect");
 	}
-	effects.push_back({p, id, ClientClock::now(), std::chrono::milliseconds(effect->frames * effect->frameMs)});
+	effects.push_back(
+	    {position, id, ClientClock::now(), std::chrono::milliseconds(effect->frames * effect->frameMilliseconds)});
 }
 
-void ClientWorld::onTextMessage(NetworkMessage& r)
+void ClientWorld::onTextMessage(NetworkMessage& incomingMessage)
 {
-	const uint8_t type = r.getByte();
-	std::string text = r.getString(1024);
-	r.expectEnd();
+	const uint8_t type = incomingMessage.getByte();
+	std::string text = incomingMessage.getString(1024);
+	incomingMessage.expectEnd();
 	if (!isValidServerMessageType(type)) {
 		throw ProtocolError("bad message type");
 	}
 	addChat(std::move(text), static_cast<MessageType>(type));
 }
 
-void ClientWorld::onAnimatedText(NetworkMessage& r)
+void ClientWorld::onAnimatedText(NetworkMessage& incomingMessage)
 {
-	const Position p = r.getPosition();
-	const uint8_t color = r.getByte();
-	std::string text = r.getString(16);
-	r.expectEnd();
+	const Position position = incomingMessage.getPosition();
+	const uint8_t color = incomingMessage.getByte();
+	std::string text = incomingMessage.getString(16);
+	incomingMessage.expectEnd();
 	if (color > uint8_t(TextColor::PlayerDamage)) {
 		throw ProtocolError("bad text color");
 	}
-	texts.push_back({p, static_cast<TextColor>(color), std::move(text), ClientClock::now()});
+	texts.push_back({position, static_cast<TextColor>(color), std::move(text), ClientClock::now()});
 	if (texts.size() > MAX_ANIMATED_TEXTS) {
 		texts.erase(texts.begin());
 	}
 }
 
-void ClientWorld::onPlayerStats(NetworkMessage& r)
+void ClientWorld::onPlayerStats(NetworkMessage& incomingMessage)
 {
-	stats.health = r.get<uint32_t>();
-	stats.maxHealth = r.get<uint32_t>();
-	stats.level = r.get<uint16_t>();
-	stats.experience = r.get<uint64_t>();
-	stats.levelStart = r.get<uint64_t>();
-	stats.nextLevel = r.get<uint64_t>();
-	stats.attack = int16_t(r.get<uint16_t>());
-	stats.defense = int16_t(r.get<uint16_t>());
-	stats.armor = int16_t(r.get<uint16_t>());
-	stats.speed = int16_t(r.get<uint16_t>());
-	r.expectEnd();
+	stats.health = incomingMessage.get<uint32_t>();
+	stats.maxHealth = incomingMessage.get<uint32_t>();
+	stats.level = incomingMessage.get<uint16_t>();
+	stats.experience = incomingMessage.get<uint64_t>();
+	stats.levelStart = incomingMessage.get<uint64_t>();
+	stats.nextLevel = incomingMessage.get<uint64_t>();
+	stats.attack = int16_t(incomingMessage.get<uint16_t>());
+	stats.defense = int16_t(incomingMessage.get<uint16_t>());
+	stats.armor = int16_t(incomingMessage.get<uint16_t>());
+	stats.speed = int16_t(incomingMessage.get<uint16_t>());
+	incomingMessage.expectEnd();
 }
 
 // ------------------------------------------------------------------ missiles, inventory
 
-void ClientWorld::onDistanceEffect(NetworkMessage& r)
+void ClientWorld::onDistanceEffect(NetworkMessage& incomingMessage)
 {
-	const Position from = r.getPosition();
-	const Position to = r.getPosition();
-	const MissileId type = r.getByte();
-	r.expectEnd();
+	const Position from = incomingMessage.getPosition();
+	const Position to = incomingMessage.getPosition();
+	const MissileId type = incomingMessage.getByte();
+	incomingMessage.expectEnd();
 	if (!m_assets.missile(type)) {
 		throw ProtocolError("unknown missile");
 	}
-	missiles.push_back({from, to, type, ClientClock::now(), m_assets.missileMsPerTile});
+	missiles.push_back({from, to, type, ClientClock::now(), m_assets.missileMillisecondsPerTile});
 	if (missiles.size() > MAX_MISSILES) {
 		missiles.erase(missiles.begin());
 	}
 }
 
 // u16 item id (0 = empty slot), u16 count
-std::optional<Item> ClientWorld::readInventoryItem(NetworkMessage& r) const
+std::optional<Item> ClientWorld::readInventoryItem(NetworkMessage& incomingMessage) const
 {
-	const uint16_t id = r.get<uint16_t>();
-	const uint16_t count = r.get<uint16_t>();
+	const uint16_t id = incomingMessage.get<uint16_t>();
+	const uint16_t count = incomingMessage.get<uint16_t>();
 	if (id == 0) {
 		return std::nullopt;
 	}
@@ -417,23 +447,23 @@ std::optional<Item> ClientWorld::readInventoryItem(NetworkMessage& r) const
 	return Item(id, count);
 }
 
-void ClientWorld::onInventoryContent(NetworkMessage& r)
+void ClientWorld::onInventoryContent(NetworkMessage& incomingMessage)
 {
-	const uint8_t slotCount = r.getByte();
+	const uint8_t slotCount = incomingMessage.getByte();
 	Inventory received(slotCount);
 	for (size_t slot = 0; slot < slotCount; ++slot) {
-		received.setSlot(slot, readInventoryItem(r));
+		received.setSlot(slot, readInventoryItem(incomingMessage));
 	}
-	r.expectEnd();
+	incomingMessage.expectEnd();
 	inventory = std::move(received);
 	++inventoryVersion;
 }
 
-void ClientWorld::onInventorySlot(NetworkMessage& r)
+void ClientWorld::onInventorySlot(NetworkMessage& incomingMessage)
 {
-	const uint8_t slot = r.getByte();
-	std::optional<Item> item = readInventoryItem(r);
-	r.expectEnd();
+	const uint8_t slot = incomingMessage.getByte();
+	std::optional<Item> item = readInventoryItem(incomingMessage);
+	incomingMessage.expectEnd();
 	if (!inventory.isValidSlot(slot)) {
 		throw ProtocolError("bad inventory slot");
 	}
@@ -441,26 +471,26 @@ void ClientWorld::onInventorySlot(NetworkMessage& r)
 	++inventoryVersion;
 }
 
-void ClientWorld::onEquipmentContent(NetworkMessage& r)
+void ClientWorld::onEquipmentContent(NetworkMessage& incomingMessage)
 {
-	const uint8_t slotCount = r.getByte();
+	const uint8_t slotCount = incomingMessage.getByte();
 	if (slotCount != EQUIP_SLOT_COUNT) {
 		throw ProtocolError("bad equipment slot count");
 	}
 	Equipment received;
 	for (size_t slot = 0; slot < slotCount; ++slot) {
-		received.setSlot(static_cast<EquipSlot>(slot), readInventoryItem(r));
+		received.setSlot(static_cast<EquipSlot>(slot), readInventoryItem(incomingMessage));
 	}
-	r.expectEnd();
+	incomingMessage.expectEnd();
 	equipment = std::move(received);
 	++inventoryVersion;
 }
 
-void ClientWorld::onEquipmentSlot(NetworkMessage& r)
+void ClientWorld::onEquipmentSlot(NetworkMessage& incomingMessage)
 {
-	const uint8_t slot = r.getByte();
-	std::optional<Item> item = readInventoryItem(r);
-	r.expectEnd();
+	const uint8_t slot = incomingMessage.getByte();
+	std::optional<Item> item = readInventoryItem(incomingMessage);
+	incomingMessage.expectEnd();
 	if (!isValidEquipSlot(slot)) {
 		throw ProtocolError("bad equipment slot");
 	}

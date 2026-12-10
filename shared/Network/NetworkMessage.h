@@ -29,33 +29,33 @@ public:
 	explicit NetworkMessage(std::vector<uint8_t>&& data) : m_buffer(std::move(data)) {}
 
 	// ---- writing
-	void addByte(uint8_t v) { m_buffer.push_back(v); }
+	void addByte(uint8_t value) { m_buffer.push_back(value); }
 	template <class T>
-	void add(T v)
+	void add(T value)
 	{
 		static_assert(std::is_integral_v<T>);
 		using U = std::make_unsigned_t<T>;
-		U u = static_cast<U>(v);
+		U unsignedValue = static_cast<U>(value);
 		for (size_t i = 0; i < sizeof(U); ++i) {
-			m_buffer.push_back(uint8_t(u >> (8 * i)));
+			m_buffer.push_back(uint8_t(unsignedValue >> (8 * i)));
 		}
 	}
-	void addOpcode(Opcode op) { add<uint32_t>(op); }
-	void addString(const std::string& s)
+	void addOpcode(Opcode opcode) { add<uint32_t>(opcode); }
+	void addString(const std::string& text)
 	{
-		if (s.size() > 0xFFFF) {
+		if (text.size() > 0xFFFF) {
 			throw ProtocolError("string too long");
 		}
-		add<uint16_t>(uint16_t(s.size()));
-		m_buffer.insert(m_buffer.end(), s.begin(), s.end());
+		add<uint16_t>(uint16_t(text.size()));
+		m_buffer.insert(m_buffer.end(), text.begin(), text.end());
 	}
-	void addPosition(const Position& p)
+	void addPosition(const Position& position)
 	{
-		add<uint16_t>(p.x);
-		add<uint16_t>(p.y);
-		addByte(p.z);
+		add<uint16_t>(position.x);
+		add<uint16_t>(position.y);
+		addByte(position.z);
 	}
-	void addBytes(const uint8_t* d, size_t n) { m_buffer.insert(m_buffer.end(), d, d + n); }
+	void addBytes(const uint8_t* bytes, size_t count) { m_buffer.insert(m_buffer.end(), bytes, bytes + count); }
 
 	// ---- reading
 	uint8_t getByte()
@@ -69,35 +69,35 @@ public:
 		static_assert(std::is_integral_v<T>);
 		using U = std::make_unsigned_t<T>;
 		need(sizeof(U));
-		U u = 0;
+		U unsignedValue = 0;
 		for (size_t i = 0; i < sizeof(U); ++i) {
-			u |= U(U(m_buffer[m_readPosition + i]) << (8 * i));
+			unsignedValue |= U(U(m_buffer[m_readPosition + i]) << (8 * i));
 		}
 		m_readPosition += sizeof(U);
-		return static_cast<T>(u);
+		return static_cast<T>(unsignedValue);
 	}
 	Opcode getOpcode() { return get<uint32_t>(); }
-	std::string getString(size_t maxLen = 4096)
+	std::string getString(size_t maxLength = 4096)
 	{
-		const uint16_t n = get<uint16_t>();
-		if (n > maxLen) {
+		const uint16_t length = get<uint16_t>();
+		if (length > maxLength) {
 			throw ProtocolError("string exceeds limit");
 		}
-		need(n);
-		std::string s(reinterpret_cast<const char*>(m_buffer.data() + m_readPosition), n);
-		m_readPosition += n;
-		return s;
+		need(length);
+		std::string text(reinterpret_cast<const char*>(m_buffer.data() + m_readPosition), length);
+		m_readPosition += length;
+		return text;
 	}
 	Position getPosition()
 	{
-		Position p;
-		p.x = get<uint16_t>();
-		p.y = get<uint16_t>();
-		p.z = getByte();
-		if (p.z > MAX_Z) {
+		Position position;
+		position.x = get<uint16_t>();
+		position.y = get<uint16_t>();
+		position.z = getByte();
+		if (position.z > MAX_Z) {
 			throw ProtocolError("invalid z");
 		}
-		return p;
+		return position;
 	}
 	size_t remaining() const { return m_buffer.size() - m_readPosition; }
 	void expectEnd() const
@@ -112,9 +112,9 @@ public:
 	size_t size() const { return m_buffer.size(); }
 
 private:
-	void need(size_t n) const
+	void need(size_t byteCount) const
 	{
-		if (m_buffer.size() - m_readPosition < n) {
+		if (m_buffer.size() - m_readPosition < byteCount) {
 			throw ProtocolError("truncated message");
 		}
 	}
@@ -122,6 +122,6 @@ private:
 	size_t m_readPosition = 0;
 };
 
-uint32_t adler32(const uint8_t* data, size_t len);
+uint32_t adler32(const uint8_t* data, size_t length);
 
 } // namespace g2d

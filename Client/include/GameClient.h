@@ -50,7 +50,7 @@ private:
 class GameClient
 {
 public:
-	explicit GameClient(ClientOptions opts);
+	explicit GameClient(ClientOptions options);
 	int run();
 
 private:
@@ -79,7 +79,7 @@ private:
 	struct FrameContext
 	{
 		ClientClock::time_point now;
-		int64_t timeMs = 0;
+		int64_t timeMilliseconds = 0;
 		int viewerZ = 0;
 		sf::Vector2f viewerOffset; // floor-adjusted coordinates -> viewer floor coordinates
 		int firstFloor = 0;        // highest visible floor (smallest z)
@@ -98,16 +98,16 @@ private:
 	void onConnected();
 	void onDisconnected(const std::string& reason);
 	void sendPingIfDue();
-	void handleMessage(std::vector<uint8_t>& msg);
-	void onLoginResponse(NetworkMessage& r);
-	void onEnterWorldResponse(NetworkMessage& r);
-	void setStatus(std::string s) { m_status = std::move(s); }
+	void handleMessage(std::vector<uint8_t>& messageBytes);
+	void onLoginResponse(NetworkMessage& incomingMessage);
+	void onEnterWorldResponse(NetworkMessage& incomingMessage);
+	void setStatus(std::string status) { m_status = std::move(status); }
 
 	// --- input (GameClientInput.cpp)
-	void handleEvent(const sf::Event& e);
-	void handleLoginInput(const sf::Event& e);
-	void handleGameInput(const sf::Event& e);
-	bool handleMouse(const sf::Event& e);
+	void handleEvent(const sf::Event& event);
+	void handleLoginInput(const sf::Event& event);
+	void handleGameInput(const sf::Event& event);
+	bool handleMouse(const sf::Event& event);
 	void handleGameKey(sf::Keyboard::Key key);
 	void handleDebugAction(InputAction action);
 	void useOrAttackAt(sf::Vector2i pixel);
@@ -123,7 +123,7 @@ private:
 	void useInFront();
 	void useAt(sf::Vector2i pixel);
 	void updateMovement();
-	void sendWalk(Direction d, bool turnOnly);
+	void sendWalk(Direction direction, bool turnOnly);
 	void runScript();
 	const ClientCreature* creatureAt(sf::Vector2i pixel) const;
 	void attack(uint32_t creatureId);
@@ -133,25 +133,26 @@ private:
 	void render();
 	void renderWorld();
 	FrameContext makeFrameContext() const;
-	void setupCamera(const FrameContext& f);
+	void setupCamera(const FrameContext& frameContext);
 	std::vector<TileList> tilesByFloor() const;
-	void drawFloor(int z, const TileList& tiles, const FrameContext& f, RenderBatch& batch);
-	void drawGroundLayer(const TileList& tiles, float offset, sf::Color tint, const FrameContext& f,
+	void drawFloor(int z, const TileList& tiles, const FrameContext& frameContext, RenderBatch& batch);
+	void drawGroundLayer(const TileList& tiles, float offset, sf::Color tint, const FrameContext& frameContext,
 	                     RenderBatch& batch);
 	void drawObjectLayer(const TileList& tiles, std::unordered_map<uint64_t, CreatureList>& creatures, float offset,
-	                     sf::Color tint, const FrameContext& f, RenderBatch& batch);
-	int drawTileObjects(const NetTile& tile, sf::Vector2f base, sf::Color tint, const FrameContext& f,
+	                     sf::Color tint, const FrameContext& frameContext, RenderBatch& batch);
+	int drawTileObjects(const NetTile& tile, sf::Vector2f base, sf::Color tint, const FrameContext& frameContext,
 	                    RenderBatch& batch);
-	void drawTopItems(const NetTile& tile, sf::Vector2f base, sf::Color tint, const FrameContext& f,
+	void drawTopItems(const NetTile& tile, sf::Vector2f base, sf::Color tint, const FrameContext& frameContext,
 	                  RenderBatch& batch);
-	void drawCreatures(CreatureList list, int elevation, sf::Color tint, const FrameContext& f, RenderBatch& batch);
-	void drawEffects(int z, float offset, const FrameContext& f, RenderBatch& batch);
-	void drawMissiles(int z, float offset, const FrameContext& f, RenderBatch& batch);
+	void drawCreatures(CreatureList list, int elevation, sf::Color tint, const FrameContext& frameContext,
+	                   RenderBatch& batch);
+	void drawEffects(int z, float offset, const FrameContext& frameContext, RenderBatch& batch);
+	void drawMissiles(int z, float offset, const FrameContext& frameContext, RenderBatch& batch);
 	std::unordered_map<uint64_t, CreatureList> creaturesByTile(int z);
 	void drawCollisionOverlay();
-	sf::Color collisionColor(const Position& p);
-	void drawCreatureOverlays(const FrameContext& f);
-	void drawCreatureOverlay(const ClientCreature& c, const FrameContext& f);
+	sf::Color collisionColor(const Position& position);
+	void drawCreatureOverlays(const FrameContext& frameContext);
+	void drawCreatureOverlay(const ClientCreature& creature, const FrameContext& frameContext);
 	float fitZoom() const; // zoom that shows the whole visible area in the game area
 	sf::FloatRect gameArea() const;
 	sf::FloatRect computeGameFrame() const;
@@ -160,9 +161,9 @@ private:
 	void drawGameFrameBorder();
 	void drawTargetFrame(sf::Vector2i corner);
 	void drawHealthBar(sf::Vector2i top, float health);
-	void drawAnimatedTexts(const FrameContext& f);
-	sf::Vector2f creatureDrawPos(const ClientCreature& c,
-	                             ClientClock::time_point now) const; // floor-adjusted tile units
+	void drawAnimatedTexts(const FrameContext& frameContext);
+	sf::Vector2f creatureDrawPosition(const ClientCreature& creature,
+	                                  ClientClock::time_point now) const; // floor-adjusted tile units
 
 	// --- GUI and settings (GameClientHud.cpp)
 	void buildUi();
@@ -186,7 +187,7 @@ private:
 	void applySettings();
 	void applyTheme();
 	void drawStackInspector();
-	void drawText(const std::string& s, sf::Vector2f pos, unsigned size, sf::Color color = sf::Color::White,
+	void drawText(const std::string& text, sf::Vector2f position, unsigned size, sf::Color color = sf::Color::White,
 	              bool centered = false);
 
 	ClientOptions m_options;
@@ -227,7 +228,7 @@ private:
 };
 
 // Shared rendering constants.
-constexpr int TILE_PX = 32;
+constexpr int TILE_PIXELS = 32;
 constexpr float CREATURE_OFFSET = 8.f; // creatures stand displaced up-left (oblique projection)
 
 } // namespace g2d

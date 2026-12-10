@@ -154,10 +154,11 @@ std::vector<const Tile*> Map::sortedTiles() const
 	std::vector<const Tile*> tiles;
 	tiles.reserve(m_tileCount);
 	forEachTile([&](const Tile& tile) { tiles.push_back(&tile); });
-	std::sort(tiles.begin(), tiles.end(), [](const Tile* a, const Tile* b) {
-		const auto& positionA = a->position();
-		const auto& positionB = b->position();
-		return std::tie(positionA.z, positionA.y, positionA.x) < std::tie(positionB.z, positionB.y, positionB.x);
+	std::sort(tiles.begin(), tiles.end(), [](const Tile* first, const Tile* second) {
+		const auto& firstPosition = first->position();
+		const auto& secondPosition = second->position();
+		return std::tie(firstPosition.z, firstPosition.y, firstPosition.x) <
+		       std::tie(secondPosition.z, secondPosition.y, secondPosition.x);
 	});
 	return tiles;
 }

@@ -10,10 +10,10 @@ constexpr int VIEW_LEFT = 8;
 constexpr int VIEW_RIGHT = 9;
 constexpr int VIEW_TOP = 6;
 constexpr int VIEW_BOTTOM = 7;
-constexpr int VIEW_W = VIEW_LEFT + VIEW_RIGHT + 1; // 18
-constexpr int VIEW_H = VIEW_TOP + VIEW_BOTTOM + 1; // 14
-constexpr int VISIBLE_W = 15;
-constexpr int VISIBLE_H = 11;
+constexpr int VIEW_WIDTH = VIEW_LEFT + VIEW_RIGHT + 1;  // 18
+constexpr int VIEW_HEIGHT = VIEW_TOP + VIEW_BOTTOM + 1; // 14
+constexpr int VISIBLE_WIDTH = 15;
+constexpr int VISIBLE_HEIGHT = 11;
 
 struct FloorRange
 {
@@ -31,12 +31,12 @@ inline FloorRange visibleFloors(int z)
 }
 
 template <class F>
-void forEachVisibleFloor(int z, F&& f)
+void forEachVisibleFloor(int z, F&& visit)
 {
-	FloorRange r = visibleFloors(z);
-	for (int nz = r.start;; nz += r.step) {
-		f(nz);
-		if (nz == r.end) {
+	FloorRange range = visibleFloors(z);
+	for (int floor = range.start;; floor += range.step) {
+		visit(floor);
+		if (floor == range.end) {
 			break;
 		}
 	}
@@ -44,31 +44,33 @@ void forEachVisibleFloor(int z, F&& f)
 
 // Perspective: a floor dz levels above is drawn shifted by dz tiles to the top-left,
 // so the area sent for floor nz is offset by (viewerZ - nz).
-inline bool canSee(const Position& viewer, const Position& p)
+inline bool canSee(const Position& viewer, const Position& position)
 {
 	if (viewer.z <= SURFACE_Z) {
-		if (p.z > SURFACE_Z) {
+		if (position.z > SURFACE_Z) {
 			return false;
 		}
-	} else if (std::abs(int(viewer.z) - int(p.z)) > 2) {
+	} else if (std::abs(int(viewer.z) - int(position.z)) > 2) {
 		return false;
 	}
-	const int off = int(viewer.z) - int(p.z);
-	return int(p.x) >= int(viewer.x) - VIEW_LEFT + off && int(p.x) <= int(viewer.x) + VIEW_RIGHT + off &&
-	       int(p.y) >= int(viewer.y) - VIEW_TOP + off && int(p.y) <= int(viewer.y) + VIEW_BOTTOM + off;
+	const int floorOffset = int(viewer.z) - int(position.z);
+	return int(position.x) >= int(viewer.x) - VIEW_LEFT + floorOffset &&
+	       int(position.x) <= int(viewer.x) + VIEW_RIGHT + floorOffset &&
+	       int(position.y) >= int(viewer.y) - VIEW_TOP + floorOffset &&
+	       int(position.y) <= int(viewer.y) + VIEW_BOTTOM + floorOffset;
 }
 
 // Visits every position of a viewer-relative area (base x0,y0 at viewer floor z, size w x h)
 // across all visible floors, in deterministic order: floor, then x, then y.
 // Coordinates may be out of range (negative); callback receives ints.
 template <class F>
-void forEachAreaPosition(int x0, int y0, int z, int w, int h, F&& f)
+void forEachAreaPosition(int originX, int originY, int floor, int areaWidth, int areaHeight, F&& visit)
 {
-	forEachVisibleFloor(z, [&](int nz) {
-		const int off = z - nz;
-		for (int i = 0; i < w; ++i) {
-			for (int j = 0; j < h; ++j) {
-				f(x0 + i + off, y0 + j + off, nz);
+	forEachVisibleFloor(floor, [&](int tileFloor) {
+		const int floorOffset = floor - tileFloor;
+		for (int i = 0; i < areaWidth; ++i) {
+			for (int j = 0; j < areaHeight; ++j) {
+				visit(originX + i + floorOffset, originY + j + floorOffset, tileFloor);
 			}
 		}
 	});

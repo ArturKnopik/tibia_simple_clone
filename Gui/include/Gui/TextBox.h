@@ -27,7 +27,7 @@ public:
 	std::string displayText() const; // the text as shown (masked for passwords)
 
 	bool isFocusable() const override { return true; }
-	void onDraw(const DrawContext& ctx) const override;
+	void onDraw(const DrawContext& context) const override;
 	void onMousePress(sf::Vector2f local, sf::Mouse::Button button) override;
 	bool onKey(const sf::Event::KeyPressed& key) override;
 	bool onText(char32_t unicode) override;
@@ -36,13 +36,13 @@ private:
 	bool moveCaret(sf::Keyboard::Key key);
 	bool editKey(sf::Keyboard::Key key);
 	void insert(std::string_view text);
-	void eraseAt(size_t pos);
+	void eraseAt(size_t position);
 	void paste();
 	void changed();
 	void scrollToCaret(const Theme& theme, const std::string& shown, float width) const;
 	size_t visibleEnd(const Theme& theme, const std::string& shown, float width) const;
 	size_t caretFromX(float x) const;
-	void drawCaret(const DrawContext& ctx, const std::string& shown, sf::Vector2f origin) const;
+	void drawCaret(const DrawContext& context, const std::string& shown, sf::Vector2f origin) const;
 
 	std::string m_text;
 	std::string m_placeholder;

@@ -18,22 +18,23 @@ sf::Text makeText(const sf::Font& font, std::string_view text, unsigned size)
 
 } // namespace
 
-void fillRect(sf::RenderTarget& target, sf::FloatRect rect, sf::Color color)
+void fillRect(sf::RenderTarget& target, sf::FloatRect rectangle, sf::Color color)
 {
-	sf::RectangleShape shape(rect.size);
-	shape.setPosition(rect.position);
+	sf::RectangleShape shape(rectangle.size);
+	shape.setPosition(rectangle.position);
 	shape.setFillColor(color);
 	target.draw(shape);
 }
 
-void drawBevel(sf::RenderTarget& target, sf::FloatRect rect, sf::Color fill, sf::Color topLeft, sf::Color bottomRight)
+void drawBevel(sf::RenderTarget& target, sf::FloatRect rectangle, sf::Color fill, sf::Color topLeft,
+               sf::Color bottomRight)
 {
-	const sf::Vector2f p = rect.position, s = rect.size;
-	fillRect(target, rect, fill);
-	fillRect(target, {p, {s.x, 1.f}}, topLeft);
-	fillRect(target, {p, {1.f, s.y}}, topLeft);
-	fillRect(target, {{p.x, p.y + s.y - 1.f}, {s.x, 1.f}}, bottomRight);
-	fillRect(target, {{p.x + s.x - 1.f, p.y}, {1.f, s.y}}, bottomRight);
+	const sf::Vector2f corner = rectangle.position, size = rectangle.size;
+	fillRect(target, rectangle, fill);
+	fillRect(target, {corner, {size.x, 1.f}}, topLeft);
+	fillRect(target, {corner, {1.f, size.y}}, topLeft);
+	fillRect(target, {{corner.x, corner.y + size.y - 1.f}, {size.x, 1.f}}, bottomRight);
+	fillRect(target, {{corner.x + size.x - 1.f, corner.y}, {1.f, size.y}}, bottomRight);
 }
 
 float textWidth(const Theme& theme, std::string_view text, unsigned size)
@@ -49,32 +50,32 @@ float lineHeight(const Theme& theme, unsigned size)
 	return theme.font ? theme.font->getLineSpacing(size) : float(size) * 1.2f;
 }
 
-void drawString(sf::RenderTarget& target, const Theme& theme, std::string_view text, sf::Vector2f pos, unsigned size,
-                sf::Color color)
+void drawString(sf::RenderTarget& target, const Theme& theme, std::string_view text, sf::Vector2f position,
+                unsigned size, sf::Color color)
 {
 	if (!theme.font || text.empty()) {
 		return;
 	}
-	sf::Text t = makeText(*theme.font, text, size);
-	t.setFillColor(color);
-	t.setOutlineColor(theme.textOutline);
-	t.setOutlineThickness(1.f);
-	t.setPosition({std::round(pos.x), std::round(pos.y)});
-	target.draw(t);
+	sf::Text drawable = makeText(*theme.font, text, size);
+	drawable.setFillColor(color);
+	drawable.setOutlineColor(theme.textOutline);
+	drawable.setOutlineThickness(1.f);
+	drawable.setPosition({std::round(position.x), std::round(position.y)});
+	target.draw(drawable);
 }
 
 void drawStringIn(sf::RenderTarget& target, const Theme& theme, std::string_view text, sf::FloatRect box, unsigned size,
                   sf::Color color, Align align)
 {
-	sf::Vector2f pos = box.position;
+	sf::Vector2f position = box.position;
 	if (align != Align::Left) {
 		const float free = box.size.x - textWidth(theme, text, size);
-		pos.x += align == Align::Center ? free / 2.f : free;
+		position.x += align == Align::Center ? free / 2.f : free;
 	}
 	if (box.size.y > 0.f) {
-		pos.y += (box.size.y - lineHeight(theme, size)) / 2.f;
+		position.y += (box.size.y - lineHeight(theme, size)) / 2.f;
 	}
-	drawString(target, theme, text, pos, size, color);
+	drawString(target, theme, text, position, size, color);
 }
 
 } // namespace g2d::gui

@@ -35,13 +35,13 @@ public:
 	NetClient& operator=(const NetClient&) = delete;
 
 	void connect(const std::string& host, uint16_t port);
-	void send(NetworkMessage&& w);
+	void send(NetworkMessage&& outgoingMessage);
 	void disconnect();
 	bool poll(Event& out);
 	size_t bytesReceived() const { return m_bytesReceived; }
 
 private:
-	void push(Event e);
+	void push(Event event);
 
 	boost::asio::io_context m_ioContext;
 	std::optional<boost::asio::executor_work_guard<boost::asio::io_context::executor_type>> m_workGuard;

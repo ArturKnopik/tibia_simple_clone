@@ -6,41 +6,41 @@ using namespace g2d;
 
 TEST(Accounts, ParseValidateAndAuthenticate)
 {
-	AccountStore s;
-	auto r = s.parse(
+	AccountStore store;
+	auto result = store.parse(
 	    "# comment\n"
 	    "a@x.com|Secret123|Alpha\n"
 	    "broken line\n"
 	    "b@x.com||Beta\n"                // empty password
 	    "A@X.com|Secret123|Gamma\n"      // duplicate login (case-insensitive)
 	    "c@x.com|Secret123|Bad/Name\n"); // invalid name
-	ASSERT_TRUE(r.ok);
-	EXPECT_EQ(s.size(), 1u);
-	EXPECT_EQ(r.warnings.size(), 4u);
-	auto a = s.authenticate("A@x.com", "Secret123");
-	ASSERT_TRUE(a);
-	EXPECT_EQ(a->characterName, "Alpha");
-	EXPECT_FALSE(s.authenticate("a@x.com", "wrong"));
-	EXPECT_FALSE(s.authenticate("a@x.com", "secret123")); // password is case-sensitive
-	EXPECT_FALSE(s.authenticate("nobody@x.com", "Secret123"));
+	ASSERT_TRUE(result.ok);
+	EXPECT_EQ(store.size(), 1u);
+	EXPECT_EQ(result.warnings.size(), 4u);
+	auto account = store.authenticate("A@x.com", "Secret123");
+	ASSERT_TRUE(account);
+	EXPECT_EQ(account->characterName, "Alpha");
+	EXPECT_FALSE(store.authenticate("a@x.com", "wrong"));
+	EXPECT_FALSE(store.authenticate("a@x.com", "secret123")); // password is case-sensitive
+	EXPECT_FALSE(store.authenticate("nobody@x.com", "Secret123"));
 }
 
 TEST(Accounts, AnyLoginIsAllowed)
 {
-	AccountStore s;
-	auto r = s.parse(
+	AccountStore store;
+	auto result = store.parse(
 	    "a|a|Knight\n"
 	    "Gracz Jeden|haslo|Mage\n"
 	    "zażółć|x|Ranger\n"
 	    "12345|p|Archer\n");
-	ASSERT_TRUE(r.ok);
-	EXPECT_TRUE(r.warnings.empty()) << r.warnings.front();
-	EXPECT_EQ(s.size(), 4u);
-	EXPECT_TRUE(s.authenticate("a", "a"));
-	EXPECT_TRUE(s.authenticate("A", "a")); // login is case-insensitive
-	EXPECT_TRUE(s.authenticate("gracz jeden", "haslo"));
-	EXPECT_TRUE(s.authenticate("zażółć", "x"));
-	EXPECT_TRUE(s.authenticate("12345", "p"));
+	ASSERT_TRUE(result.ok);
+	EXPECT_TRUE(result.warnings.empty()) << result.warnings.front();
+	EXPECT_EQ(store.size(), 4u);
+	EXPECT_TRUE(store.authenticate("a", "a"));
+	EXPECT_TRUE(store.authenticate("A", "a")); // login is case-insensitive
+	EXPECT_TRUE(store.authenticate("gracz jeden", "haslo"));
+	EXPECT_TRUE(store.authenticate("zażółć", "x"));
+	EXPECT_TRUE(store.authenticate("12345", "p"));
 }
 
 TEST(Accounts, LoginRules)
@@ -57,7 +57,7 @@ TEST(Accounts, LoginRules)
 
 TEST(Accounts, MissingFile)
 {
-	AccountStore s;
-	auto r = s.load("does/not/exist.txt");
-	EXPECT_FALSE(r.ok);
+	AccountStore store;
+	auto result = store.load("does/not/exist.txt");
+	EXPECT_FALSE(result.ok);
 }

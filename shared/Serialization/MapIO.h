@@ -14,6 +14,6 @@ bool loadMap(const std::filesystem::path& path, Map& map, const ItemTypes& types
 bool saveMap(const std::filesystem::path& path, const Map& map, std::string& error);
 
 nlohmann::json itemToJson(const Item& item);
-bool itemFromJson(const nlohmann::json& j, Item& item, std::string& error);
+bool itemFromJson(const nlohmann::json& itemJson, Item& item, std::string& error);
 
 } // namespace g2d

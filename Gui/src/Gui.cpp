@@ -7,21 +7,21 @@ namespace g2d::gui {
 namespace {
 
 // The widget that takes keyboard focus when `w` is clicked: itself or its nearest focusable ancestor.
-Widget* focusTarget(Widget* w)
+Widget* focusTarget(Widget* widget)
 {
-	for (; w; w = w->parent()) {
-		if (w->isFocusable() && w->isEnabled()) {
-			return w;
+	for (; widget; widget = widget->parent()) {
+		if (widget->isFocusable() && widget->isEnabled()) {
+			return widget;
 		}
 	}
 	return nullptr;
 }
 
-void raiseWindows(Widget* w)
+void raiseWindows(Widget* widget)
 {
-	for (; w; w = w->parent()) {
-		if (w->raisesOnClick()) {
-			w->bringToFront();
+	for (; widget; widget = widget->parent()) {
+		if (widget->raisesOnClick()) {
+			widget->bringToFront();
 		}
 	}
 }
@@ -99,13 +99,13 @@ void Gui::focusNext(bool backwards)
 	if (list.empty()) {
 		return;
 	}
-	const auto n = std::ptrdiff_t(list.size());
-	const auto it = std::find(list.begin(), list.end(), m_focused);
+	const auto count = std::ptrdiff_t(list.size());
+	const auto focused = std::find(list.begin(), list.end(), m_focused);
 	std::ptrdiff_t index = 0;
-	if (it == list.end()) {
-		index = backwards ? n - 1 : 0;
+	if (focused == list.end()) {
+		index = backwards ? count - 1 : 0;
 	} else {
-		index = ((it - list.begin()) + (backwards ? n - 1 : 1)) % n;
+		index = ((focused - list.begin()) + (backwards ? count - 1 : 1)) % count;
 	}
 	setFocus(list[size_t(index)]);
 }
@@ -115,121 +115,124 @@ void Gui::focusNext(bool backwards)
 bool Gui::handleEvent(const sf::Event& event)
 {
 	dropInactiveWidgets();
-	if (const auto* m = event.getIf<sf::Event::MouseButtonPressed>()) {
-		return onMousePressed(*m);
+	if (const auto* mousePress = event.getIf<sf::Event::MouseButtonPressed>()) {
+		return onMousePressed(*mousePress);
 	}
-	if (const auto* m = event.getIf<sf::Event::MouseButtonReleased>()) {
-		return onMouseReleased(*m);
+	if (const auto* mouseRelease = event.getIf<sf::Event::MouseButtonReleased>()) {
+		return onMouseReleased(*mouseRelease);
 	}
-	if (const auto* m = event.getIf<sf::Event::MouseMoved>()) {
-		return onMouseMoved(*m);
+	if (const auto* mouseMove = event.getIf<sf::Event::MouseMoved>()) {
+		return onMouseMoved(*mouseMove);
 	}
-	if (const auto* m = event.getIf<sf::Event::MouseWheelScrolled>()) {
-		return onMouseWheel(*m);
+	if (const auto* wheel = event.getIf<sf::Event::MouseWheelScrolled>()) {
+		return onMouseWheel(*wheel);
 	}
-	if (const auto* k = event.getIf<sf::Event::KeyPressed>()) {
-		return onKeyPressed(*k);
+	if (const auto* keyPress = event.getIf<sf::Event::KeyPressed>()) {
+		return onKeyPressed(*keyPress);
 	}
-	if (const auto* t = event.getIf<sf::Event::TextEntered>()) {
-		return onTextEntered(*t);
+	if (const auto* textEvent = event.getIf<sf::Event::TextEntered>()) {
+		return onTextEntered(*textEvent);
 	}
-	if (const auto* r = event.getIf<sf::Event::Resized>()) {
-		setViewSize(sf::Vector2f(r->size));
+	if (const auto* resize = event.getIf<sf::Event::Resized>()) {
+		setViewSize(sf::Vector2f(resize->size));
 	}
 	return false;
 }
 
-bool Gui::onMousePressed(const sf::Event::MouseButtonPressed& m)
+bool Gui::onMousePressed(const sf::Event::MouseButtonPressed& mousePress)
 {
-	const sf::Vector2f p = toGui(m.position);
-	Widget* hit = m_root.hitTest(p);
+	const sf::Vector2f point = toGui(mousePress.position);
+	Widget* hit = m_root.hitTest(point);
 	if (!hit) {
 		setFocus(nullptr);
 		return false;
 	}
 	m_pressed = hit;
-	m_pressedButton = m.button;
+	m_pressedButton = mousePress.button;
 	raiseWindows(hit);
 	setFocus(focusTarget(hit));
 	if (hit->isEnabled()) {
-		hit->onMousePress(p - hit->globalPosition(), m.button);
+		hit->onMousePress(point - hit->globalPosition(), mousePress.button);
 	}
 	return true;
 }
 
-bool Gui::onMouseReleased(const sf::Event::MouseButtonReleased& m)
+bool Gui::onMouseReleased(const sf::Event::MouseButtonReleased& mouseRelease)
 {
-	if (!m_pressed || m.button != m_pressedButton) {
+	if (!m_pressed || mouseRelease.button != m_pressedButton) {
 		return false;
 	}
-	Widget* w = m_pressed;
+	Widget* widget = m_pressed;
 	m_pressed = nullptr;
-	const sf::Vector2f p = toGui(m.position);
-	if (w->isEnabled()) {
-		w->onMouseRelease(p - w->globalPosition(), m.button, w->contains(p));
+	const sf::Vector2f point = toGui(mouseRelease.position);
+	if (widget->isEnabled()) {
+		widget->onMouseRelease(point - widget->globalPosition(), mouseRelease.button, widget->contains(point));
 	}
 	return true;
 }
 
-bool Gui::onMouseMoved(const sf::Event::MouseMoved& m)
+bool Gui::onMouseMoved(const sf::Event::MouseMoved& mouseMove)
 {
-	const sf::Vector2f p = toGui(m.position);
-	m_mouse = p;
-	m_hovered = m_root.hitTest(p);
+	const sf::Vector2f point = toGui(mouseMove.position);
+	m_mouse = point;
+	m_hovered = m_root.hitTest(point);
 	if (!m_pressed) {
 		return false;
 	}
 	if (m_pressed->isEnabled()) {
-		m_pressed->onMouseDrag(p - m_pressed->globalPosition());
+		m_pressed->onMouseDrag(point - m_pressed->globalPosition());
 	}
 	return true;
 }
 
-bool Gui::onMouseWheel(const sf::Event::MouseWheelScrolled& m)
+bool Gui::onMouseWheel(const sf::Event::MouseWheelScrolled& wheel)
 {
-	Widget* hit = m_root.hitTest(toGui(m.position));
+	Widget* hit = m_root.hitTest(toGui(wheel.position));
 	if (!hit) {
 		return false;
 	}
-	for (Widget* w = hit; w; w = w->parent()) {
-		if (w->isEnabled() && w->onMouseWheel(m.delta)) {
+	for (Widget* widget = hit; widget; widget = widget->parent()) {
+		if (widget->isEnabled() && widget->onMouseWheel(wheel.delta)) {
 			break;
 		}
 	}
 	return true; // the wheel over a widget never reaches the game
 }
 
-bool Gui::onKeyPressed(const sf::Event::KeyPressed& k)
+bool Gui::onKeyPressed(const sf::Event::KeyPressed& keyPress)
 {
 	if (!m_focused) {
 		return false;
 	}
-	if (k.code == sf::Keyboard::Key::Tab) {
-		focusNext(k.shift);
+	if (keyPress.code == sf::Keyboard::Key::Tab) {
+		focusNext(keyPress.shift);
 		return true;
 	}
-	return m_focused->onKey(k);
+	return m_focused->onKey(keyPress);
 }
 
-bool Gui::onTextEntered(const sf::Event::TextEntered& t) { return m_focused && m_focused->onText(t.unicode); }
+bool Gui::onTextEntered(const sf::Event::TextEntered& textEvent)
+{
+	return m_focused && m_focused->onText(textEvent.unicode);
+}
 
 // ------------------------------------------------------------------ frame
 
-void Gui::update(float dt)
+void Gui::update(float deltaSeconds)
 {
-	m_time += dt;
+	m_time += deltaSeconds;
 	dropInactiveWidgets();
-	m_root.update(dt);
+	m_root.update(deltaSeconds);
 }
 
 void Gui::draw(sf::RenderTarget& target)
 {
 	m_root.layout(m_root.size());
 	target.setView(sf::View(sf::FloatRect({0.f, 0.f}, m_root.size()))); // scaled up to the whole target
-	const DrawContext ctx{target, m_theme, m_time};
-	m_root.draw(ctx);
+	const DrawContext context{target, m_theme, m_time};
+	m_root.draw(context);
 	if (m_dragPreview) {
-		m_dragPreview(ctx, m_mouse);
+		m_dragPreview(context, m_mouse);
 	}
 }
 

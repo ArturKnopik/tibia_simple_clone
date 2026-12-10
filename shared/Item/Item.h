@@ -19,17 +19,17 @@ enum class TransitionType : uint8_t
 	Teleport,    // triggered on step, moves anywhere in the world
 	FloorChange, // holes / ramps, triggered on step
 };
-const char* transitionTypeName(TransitionType t);
-bool parseTransitionType(const std::string& s, TransitionType& out);
-inline bool transitionTriggersOnStep(TransitionType t)
+const char* transitionTypeName(TransitionType type);
+bool parseTransitionType(const std::string& text, TransitionType& out);
+inline bool transitionTriggersOnStep(TransitionType type)
 {
-	return t != TransitionType::None && t != TransitionType::Ladder;
+	return type != TransitionType::None && type != TransitionType::Ladder;
 }
 
 struct Transition
 {
 	TransitionType type = TransitionType::None;
-	Position dest;
+	Position destination;
 	bool operator==(const Transition&) const = default;
 };
 
@@ -45,25 +45,25 @@ public:
 	uint16_t count = 1;    // stack size (1 for non-stackable items)
 	uint16_t actionId = 0; // binds Lua action scripts (step/use)
 	std::optional<Transition> transition;
-	std::vector<std::pair<std::string, std::string>> props; // free-form properties set in the editor
+	std::vector<std::pair<std::string, std::string>> properties; // free-form properties set in the editor
 
-	const std::string* prop(const std::string& key) const
+	const std::string* property(const std::string& key) const
 	{
-		for (auto& [k, v] : props) {
-			if (k == key) {
-				return &v;
+		for (auto& [propertyKey, propertyValue] : properties) {
+			if (propertyKey == key) {
+				return &propertyValue;
 			}
 		}
 		return nullptr;
 	}
 	// Plain items of the same type can share a stack; items with scripts, transitions or props never merge.
 	bool canStackWith(const Item& other) const { return typeId == other.typeId && isPlain() && other.isPlain(); }
-	bool isPlain() const { return !actionId && !transition && props.empty(); }
+	bool isPlain() const { return !actionId && !transition && properties.empty(); }
 
-	bool operator==(const Item& o) const
+	bool operator==(const Item& other) const
 	{
-		return typeId == o.typeId && count == o.count && actionId == o.actionId && transition == o.transition &&
-		       props == o.props;
+		return typeId == other.typeId && count == other.count && actionId == other.actionId &&
+		       transition == other.transition && properties == other.properties;
 	}
 };
 

@@ -28,7 +28,7 @@ class FrameAssembler
 {
 public:
 	// Returns true when a complete message is available in `out`. Throws std::runtime_error on violations.
-	bool push(uint8_t flags, uint32_t checksum, const uint8_t* data, size_t len, std::vector<uint8_t>& out);
+	bool push(uint8_t flags, uint32_t checksum, const uint8_t* data, size_t length, std::vector<uint8_t>& out);
 
 private:
 	std::vector<uint8_t> m_partial;
@@ -44,7 +44,7 @@ public:
 	~Connection();
 
 	void start(MessageHandler onMessage, CloseHandler onClose);
-	void setIdleTimeout(std::chrono::seconds t) { m_idleTimeout = t; }
+	void setIdleTimeout(std::chrono::seconds timeout) { m_idleTimeout = timeout; }
 	void send(std::vector<uint8_t> message);          // thread-safe
 	void close(const std::string& reason = "closed"); // thread-safe; flushes pending writes first
 	bool isOpen() const { return m_open; }
@@ -54,7 +54,7 @@ public:
 
 private:
 	void readHeader();
-	void readBody(size_t len, uint8_t flags);
+	void readBody(size_t length, uint8_t flags);
 	void doWrite();
 	void armTimer();
 	void fail(const std::string& reason);

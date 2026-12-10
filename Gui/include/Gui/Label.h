@@ -17,7 +17,7 @@ public:
 	void setColor(std::optional<sf::Color> color) { m_color = color; } // nullopt: theme text colour
 	void setTextSize(unsigned size) { m_textSize = size; }             // 0: theme size
 	void setAlign(Align align) { m_align = align; }
-	void onDraw(const DrawContext& ctx) const override;
+	void onDraw(const DrawContext& context) const override;
 
 private:
 	std::string m_text;

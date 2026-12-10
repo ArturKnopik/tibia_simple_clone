@@ -15,7 +15,7 @@ public:
 	void setChecked(bool checked) { m_checked = checked; } // no callback
 	bool isChecked() const { return m_checked; }
 	void setText(std::string text) { m_text = std::move(text); }
-	void onDraw(const DrawContext& ctx) const override;
+	void onDraw(const DrawContext& context) const override;
 	void onMouseRelease(sf::Vector2f local, sf::Mouse::Button button, bool inside) override;
 
 private:

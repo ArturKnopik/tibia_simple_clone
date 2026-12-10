@@ -7,19 +7,19 @@
 
 namespace g2d::gui {
 
-void Panel::onDraw(const DrawContext& ctx) const
+void Panel::onDraw(const DrawContext& context) const
 {
-	const Theme& th = ctx.theme;
-	const sf::FloatRect r = globalBounds();
+	const Theme& theme = context.theme;
+	const sf::FloatRect rectangle = globalBounds();
 	switch (m_style) {
 		case PanelStyle::Raised:
-			drawBevel(ctx.target, r, m_color.value_or(th.panel), th.light, th.dark);
+			drawBevel(context.target, rectangle, m_color.value_or(theme.panel), theme.light, theme.dark);
 			break;
 		case PanelStyle::Sunken:
-			drawBevel(ctx.target, r, m_color.value_or(th.input), th.dark, th.light);
+			drawBevel(context.target, rectangle, m_color.value_or(theme.input), theme.dark, theme.light);
 			break;
 		case PanelStyle::Flat:
-			fillRect(ctx.target, r, m_color.value_or(th.panel));
+			fillRect(context.target, rectangle, m_color.value_or(theme.panel));
 			break;
 		case PanelStyle::None:
 			break;

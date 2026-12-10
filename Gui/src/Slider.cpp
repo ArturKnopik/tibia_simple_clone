@@ -16,14 +16,14 @@ constexpr float HANDLE_WIDTH = 8.f;
 
 std::string defaultFormat(float value)
 {
-	std::string s = std::format("{:.2f}", value);
-	while (s.back() == '0') {
-		s.pop_back();
+	std::string text = std::format("{:.2f}", value);
+	while (text.back() == '0') {
+		text.pop_back();
 	}
-	if (s.back() == '.') {
-		s.pop_back();
+	if (text.back() == '.') {
+		text.pop_back();
 	}
-	return s;
+	return text;
 }
 
 } // namespace
@@ -60,8 +60,8 @@ void Slider::userSet(float value)
 void Slider::setFromX(float x)
 {
 	const float usable = std::max(1.f, trackWidth() - HANDLE_WIDTH);
-	const float t = std::clamp((x - HANDLE_WIDTH / 2.f) / usable, 0.f, 1.f);
-	userSet(m_minValue + t * (m_maxValue - m_minValue));
+	const float fraction = std::clamp((x - HANDLE_WIDTH / 2.f) / usable, 0.f, 1.f);
+	userSet(m_minValue + fraction * (m_maxValue - m_minValue));
 }
 
 void Slider::onMousePress(sf::Vector2f local, sf::Mouse::Button button)
@@ -82,21 +82,22 @@ bool Slider::onMouseWheel(float delta)
 
 std::string Slider::valueText() const { return format ? format(m_value) : defaultFormat(m_value); }
 
-void Slider::onDraw(const DrawContext& ctx) const
+void Slider::onDraw(const DrawContext& context) const
 {
-	const Theme& th = ctx.theme;
-	const sf::FloatRect r = globalBounds();
-	const float midY = r.position.y + r.size.y / 2.f;
+	const Theme& theme = context.theme;
+	const sf::FloatRect rectangle = globalBounds();
+	const float midY = rectangle.position.y + rectangle.size.y / 2.f;
 	const float width = trackWidth();
-	drawBevel(ctx.target, {{r.position.x, midY - TRACK_HEIGHT / 2.f}, {width, TRACK_HEIGHT}}, th.input, th.dark,
-	          th.light);
-	const float t = m_maxValue > m_minValue ? (m_value - m_minValue) / (m_maxValue - m_minValue) : 0.f;
-	const float handleX = r.position.x + t * (width - HANDLE_WIDTH);
-	const sf::Color handle = isPressed() ? th.buttonPressed : (isHovered() ? th.buttonHover : th.button);
-	drawBevel(ctx.target, {{handleX, r.position.y + 2.f}, {HANDLE_WIDTH, r.size.y - 4.f}}, handle, th.light, th.dark);
-	const sf::FloatRect valueBox({r.position.x + width, r.position.y}, {VALUE_WIDTH, r.size.y});
-	drawStringIn(ctx.target, th, valueText(), valueBox, th.textSize, isEnabled() ? th.text : th.textDisabled,
-	             Align::Right);
+	drawBevel(context.target, {{rectangle.position.x, midY - TRACK_HEIGHT / 2.f}, {width, TRACK_HEIGHT}}, theme.input,
+	          theme.dark, theme.light);
+	const float fraction = m_maxValue > m_minValue ? (m_value - m_minValue) / (m_maxValue - m_minValue) : 0.f;
+	const float handleX = rectangle.position.x + fraction * (width - HANDLE_WIDTH);
+	const sf::Color handle = isPressed() ? theme.buttonPressed : (isHovered() ? theme.buttonHover : theme.button);
+	drawBevel(context.target, {{handleX, rectangle.position.y + 2.f}, {HANDLE_WIDTH, rectangle.size.y - 4.f}}, handle,
+	          theme.light, theme.dark);
+	const sf::FloatRect valueBox({rectangle.position.x + width, rectangle.position.y}, {VALUE_WIDTH, rectangle.size.y});
+	drawStringIn(context.target, theme, valueText(), valueBox, theme.textSize,
+	             isEnabled() ? theme.text : theme.textDisabled, Align::Right);
 }
 
 } // namespace g2d::gui

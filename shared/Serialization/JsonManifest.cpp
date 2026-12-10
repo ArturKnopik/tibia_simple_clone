@@ -10,31 +10,31 @@ using json = nlohmann::json;
 
 namespace {
 
-bool readDocument(JsonDocument& doc, std::string& error)
+bool readDocument(JsonDocument& document, std::string& error)
 {
-	std::ifstream in(doc.path, std::ios::binary);
+	std::ifstream in(document.path, std::ios::binary);
 	if (!in) {
-		error = "cannot open " + doc.path.string();
+		error = "cannot open " + document.path.string();
 		return false;
 	}
-	std::stringstream ss;
-	ss << in.rdbuf();
-	doc.text = ss.str();
-	doc.json = json::parse(doc.text, nullptr, false);
-	if (doc.json.is_discarded() || !doc.json.is_object()) {
-		error = "invalid JSON in " + doc.path.string();
+	std::stringstream stream;
+	stream << in.rdbuf();
+	document.text = stream.str();
+	document.json = json::parse(document.text, nullptr, false);
+	if (document.json.is_discarded() || !document.json.is_object()) {
+		error = "invalid JSON in " + document.path.string();
 		return false;
 	}
 	return true;
 }
 
 // Sub-file paths are relative and must stay inside the main file's directory.
-bool isSafeRelative(const std::filesystem::path& p)
+bool isSafeRelative(const std::filesystem::path& path)
 {
-	if (p.empty() || p.is_absolute() || p.has_root_name()) {
+	if (path.empty() || path.is_absolute() || path.has_root_name()) {
 		return false;
 	}
-	for (const auto& part : p) {
+	for (const auto& part : path) {
 		if (part == "..") {
 			return false;
 		}
@@ -44,9 +44,9 @@ bool isSafeRelative(const std::filesystem::path& p)
 
 } // namespace
 
-bool loadJsonManifest(const std::filesystem::path& mainFile, std::vector<JsonDocument>& docs, std::string& error)
+bool loadJsonManifest(const std::filesystem::path& mainFile, std::vector<JsonDocument>& documents, std::string& error)
 {
-	docs.clear();
+	documents.clear();
 	JsonDocument main{"", mainFile, {}, {}};
 	if (!readDocument(main, error)) {
 		return false;
@@ -58,59 +58,59 @@ bool loadJsonManifest(const std::filesystem::path& mainFile, std::vector<JsonDoc
 			error = mainFile.string() + ": \"files\" must be an array of paths";
 			return false;
 		}
-		for (const auto& f : list) {
-			if (!f.is_string()) {
+		for (const auto& file : list) {
+			if (!file.is_string()) {
 				error = mainFile.string() + ": \"files\" must be an array of paths";
 				return false;
 			}
-			files.push_back(f.get<std::string>());
+			files.push_back(file.get<std::string>());
 		}
 	}
-	docs.push_back(std::move(main));
+	documents.push_back(std::move(main));
 
-	const auto dir = mainFile.parent_path();
+	const auto directory = mainFile.parent_path();
 	std::set<std::string> seen;
 	for (const auto& file : files) {
-		const std::filesystem::path rel(file);
-		if (!isSafeRelative(rel)) {
+		const std::filesystem::path relativePath(file);
+		if (!isSafeRelative(relativePath)) {
 			error = mainFile.string() + ": bad path in \"files\": " + file;
 			return false;
 		}
-		if (!seen.insert(rel.lexically_normal().generic_string()).second) {
+		if (!seen.insert(relativePath.lexically_normal().generic_string()).second) {
 			error = mainFile.string() + ": file listed twice: " + file;
 			return false;
 		}
-		JsonDocument doc{file, dir / rel, {}, {}};
-		if (!readDocument(doc, error)) {
+		JsonDocument document{file, directory / relativePath, {}, {}};
+		if (!readDocument(document, error)) {
 			return false;
 		}
-		docs.push_back(std::move(doc));
+		documents.push_back(std::move(document));
 	}
 	return true;
 }
 
-std::vector<const json*> jsonElements(const JsonDocument& doc, const char* arrayKey)
+std::vector<const json*> jsonElements(const JsonDocument& document, const char* arrayKey)
 {
 	std::vector<const json*> out;
-	if (doc.json.contains(arrayKey)) {
-		const json& arr = doc.json.at(arrayKey);
-		if (!arr.is_array()) {
+	if (document.json.contains(arrayKey)) {
+		const json& array = document.json.at(arrayKey);
+		if (!array.is_array()) {
 			throw std::runtime_error(std::string("\"") + arrayKey + "\" must be an array");
 		}
-		for (const auto& e : arr) {
-			out.push_back(&e);
+		for (const auto& element : array) {
+			out.push_back(&element);
 		}
-	} else if (!doc.file.empty()) {
-		out.push_back(&doc.json); // sub-file describing a single element
+	} else if (!document.file.empty()) {
+		out.push_back(&document.json); // sub-file describing a single element
 	}
 	return out;
 }
 
-bool writeJsonFile(const std::filesystem::path& path, const nlohmann::ordered_json& j)
+bool writeJsonFile(const std::filesystem::path& path, const nlohmann::ordered_json& content)
 {
-	std::error_code ec;
+	std::error_code errorCode;
 	if (path.has_parent_path()) {
-		std::filesystem::create_directories(path.parent_path(), ec);
+		std::filesystem::create_directories(path.parent_path(), errorCode);
 	}
 	std::ofstream out(path, std::ios::binary);
 	if (!out) {
@@ -119,7 +119,7 @@ bool writeJsonFile(const std::filesystem::path& path, const nlohmann::ordered_js
 	// Objects: one key per line; arrays of objects: one element per line (diff-friendly, still compact).
 	out << "{\n";
 	size_t i = 0;
-	for (const auto& [key, value] : j.items()) {
+	for (const auto& [key, value] : content.items()) {
 		out << " " << nlohmann::ordered_json(key).dump() << ": ";
 		if (value.is_array() && !value.empty() && value.front().is_object()) {
 			out << "[\n";
@@ -130,7 +130,7 @@ bool writeJsonFile(const std::filesystem::path& path, const nlohmann::ordered_js
 		} else {
 			out << value.dump();
 		}
-		out << (++i < j.size() ? ",\n" : "\n");
+		out << (++i < content.size() ? ",\n" : "\n");
 	}
 	out << "}\n";
 	return bool(out);

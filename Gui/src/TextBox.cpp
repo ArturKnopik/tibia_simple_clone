@@ -15,11 +15,12 @@ constexpr float INNER_PAD = 5.f;
 constexpr float BLINK_PERIOD = 1.f;
 constexpr float BLINK_ON = 0.6f;
 
-bool isPrintable(char32_t c) { return c >= 32 && c < 127; }
+bool isPrintable(char32_t character) { return character >= 32 && character < 127; }
 
-bool isPasteKey(const sf::Event::KeyPressed& k)
+bool isPasteKey(const sf::Event::KeyPressed& keyPress)
 {
-	return (k.control && k.code == sf::Keyboard::Key::V) || (k.shift && k.code == sf::Keyboard::Key::Insert);
+	return (keyPress.control && keyPress.code == sf::Keyboard::Key::V) ||
+	       (keyPress.shift && keyPress.code == sf::Keyboard::Key::Insert);
 }
 
 std::string trimSpaces(const std::string& text)
@@ -35,15 +36,15 @@ std::string trimSpaces(const std::string& text)
 std::string clipboardLine(bool trim)
 {
 	std::string text;
-	for (char32_t c : sf::Clipboard::getString().toUtf32()) {
-		if (c == U'\r' || c == U'\n') {
+	for (char32_t character : sf::Clipboard::getString().toUtf32()) {
+		if (character == U'\r' || character == U'\n') {
 			break;
 		}
-		if (c == U'\t') {
-			c = U' ';
+		if (character == U'\t') {
+			character = U' ';
 		}
-		if (isPrintable(c)) {
-			text.push_back(char(c));
+		if (isPrintable(character)) {
+			text.push_back(char(character));
 		}
 	}
 	return trim ? trimSpaces(text) : text;
@@ -93,12 +94,12 @@ void TextBox::insert(std::string_view text)
 	changed();
 }
 
-void TextBox::eraseAt(size_t pos)
+void TextBox::eraseAt(size_t position)
 {
-	if (pos >= m_text.size()) {
+	if (position >= m_text.size()) {
 		return;
 	}
-	m_text.erase(pos, 1);
+	m_text.erase(position, 1);
 	changed();
 }
 
@@ -183,16 +184,16 @@ size_t TextBox::caretFromX(float x) const
 	if (!gui()) {
 		return m_text.size();
 	}
-	const Theme& th = gui()->theme();
+	const Theme& theme = gui()->theme();
 	const std::string shown = displayText();
 	size_t best = m_scroll;
 	float bestDistance = 1e9f;
 	for (size_t i = m_scroll; i <= shown.size(); ++i) {
-		const float d =
-		    std::abs(textWidth(th, std::string_view(shown).substr(m_scroll, i - m_scroll), th.textSize) - x);
-		if (d < bestDistance) {
+		const float distance =
+		    std::abs(textWidth(theme, std::string_view(shown).substr(m_scroll, i - m_scroll), theme.textSize) - x);
+		if (distance < bestDistance) {
 			best = i;
-			bestDistance = d;
+			bestDistance = distance;
 		}
 	}
 	return best;
@@ -227,36 +228,38 @@ size_t TextBox::visibleEnd(const Theme& theme, const std::string& shown, float w
 	return end;
 }
 
-void TextBox::drawCaret(const DrawContext& ctx, const std::string& shown, sf::Vector2f origin) const
+void TextBox::drawCaret(const DrawContext& context, const std::string& shown, sf::Vector2f origin) const
 {
-	if (!hasFocus() || std::fmod(ctx.time, BLINK_PERIOD) > BLINK_ON) {
+	if (!hasFocus() || std::fmod(context.time, BLINK_PERIOD) > BLINK_ON) {
 		return;
 	}
-	const Theme& th = ctx.theme;
-	const float x = textWidth(th, std::string_view(shown).substr(m_scroll, m_caret - m_scroll), th.textSize);
-	const float h = lineHeight(th, th.textSize);
-	fillRect(ctx.target, {{origin.x + x, origin.y + 2.f}, {1.f, h - 4.f}}, th.accent);
+	const Theme& theme = context.theme;
+	const float x = textWidth(theme, std::string_view(shown).substr(m_scroll, m_caret - m_scroll), theme.textSize);
+	const float height = lineHeight(theme, theme.textSize);
+	fillRect(context.target, {{origin.x + x, origin.y + 2.f}, {1.f, height - 4.f}}, theme.accent);
 }
 
-void TextBox::onDraw(const DrawContext& ctx) const
+void TextBox::onDraw(const DrawContext& context) const
 {
-	const Theme& th = ctx.theme;
-	const sf::FloatRect r = globalBounds();
-	const sf::Color border = hasFocus() ? th.accent : th.dark;
-	drawBevel(ctx.target, r, th.input, border, hasFocus() ? th.accent : th.light);
+	const Theme& theme = context.theme;
+	const sf::FloatRect rectangle = globalBounds();
+	const sf::Color border = hasFocus() ? theme.accent : theme.dark;
+	drawBevel(context.target, rectangle, theme.input, border, hasFocus() ? theme.accent : theme.light);
 
-	const float width = r.size.x - 2.f * INNER_PAD;
-	const sf::Vector2f origin(r.position.x + INNER_PAD, r.position.y + (r.size.y - lineHeight(th, th.textSize)) / 2.f);
+	const float width = rectangle.size.x - 2.f * INNER_PAD;
+	const sf::Vector2f origin(rectangle.position.x + INNER_PAD,
+	                          rectangle.position.y + (rectangle.size.y - lineHeight(theme, theme.textSize)) / 2.f);
 	if (m_text.empty() && !hasFocus()) {
-		drawString(ctx.target, th, m_placeholder, origin, th.textSize, th.placeholder);
+		drawString(context.target, theme, m_placeholder, origin, theme.textSize, theme.placeholder);
 		return;
 	}
 	const std::string shown = displayText();
-	scrollToCaret(th, shown, width);
-	const size_t end = visibleEnd(th, shown, width);
-	const sf::Color color = isEnabled() ? th.text : th.textDisabled;
-	drawString(ctx.target, th, std::string_view(shown).substr(m_scroll, end - m_scroll), origin, th.textSize, color);
-	drawCaret(ctx, shown, origin);
+	scrollToCaret(theme, shown, width);
+	const size_t end = visibleEnd(theme, shown, width);
+	const sf::Color color = isEnabled() ? theme.text : theme.textDisabled;
+	drawString(context.target, theme, std::string_view(shown).substr(m_scroll, end - m_scroll), origin, theme.textSize,
+	           color);
+	drawCaret(context, shown, origin);
 }
 
 } // namespace g2d::gui

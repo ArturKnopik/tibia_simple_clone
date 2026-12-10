@@ -1,17 +1,17 @@
 -- Shared helpers: local util = require("util")
 local util = {}
 
-function util.posToString(p)
-    if not p then return "(nil)" end
-    return string.format("(%d,%d,%d)", p.x, p.y, p.z)
+function util.positionToString(position)
+    if not position then return "(nil)" end
+    return string.format("(%d,%d,%d)", position.x, position.y, position.z)
 end
 
-function util.samePos(a, b)
-    return a.x == b.x and a.y == b.y and a.z == b.z
+function util.samePosition(first, second)
+    return first.x == second.x and first.y == second.y and first.z == second.z
 end
 
-function util.distance(a, b)
-    return math.max(math.abs(a.x - b.x), math.abs(a.y - b.y))
+function util.distance(first, second)
+    return math.max(math.abs(first.x - second.x), math.abs(first.y - second.y))
 end
 
 return util

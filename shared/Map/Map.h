@@ -88,24 +88,24 @@ public:
 	bool isChunkPermanent(ChunkKey chunk) const { return m_permanentChunks.contains(chunk); }
 	const std::set<ChunkKey>& permanentChunks() const { return m_permanentChunks; }
 	// Marks loaded chunks overlapping the rectangle as used at `now` (e.g. around players).
-	void markChunksActive(int x0, int y0, int x1, int y1, Clock::time_point now) const;
+	void markChunksActive(int minX, int minY, int maxX, int maxY, Clock::time_point now) const;
 	// Stores and frees chunks that are not permanent, hold no creatures and were not active for `idleDelay`.
 	// Returns the number of unloaded chunks.
 	size_t unloadIdleChunks(Clock::time_point now, Clock::duration idleDelay);
 
 	// Calls f(tile) for every tile of the loaded chunks.
 	template <class F>
-	void forEachTile(F&& f) const
+	void forEachTile(F&& visit) const
 	{
 		for (auto& [key, chunk] : m_chunks) {
-			chunk->forEachTile([&](const Tile& tile) { f(tile); });
+			chunk->forEachTile([&](const Tile& tile) { visit(tile); });
 		}
 	}
 	template <class F>
-	void forEachTileMutable(F&& f)
+	void forEachTileMutable(F&& visit)
 	{
 		for (auto& [key, chunk] : m_chunks) {
-			chunk->forEachTile(f);
+			chunk->forEachTile(visit);
 		}
 	}
 	// Loaded tiles sorted by z, y, x (deterministic order for saving).
@@ -116,17 +116,17 @@ public:
 	void unindexCreature(uint32_t creatureId, const Position& position);
 	// Calls f(id) for creatures indexed within the inclusive rect on floors [minZ, maxZ].
 	template <class F>
-	void forEachCreatureIn(int x0, int y0, int x1, int y1, int minZ, int maxZ, F&& f) const
+	void forEachCreatureIn(int minX, int minY, int maxX, int maxY, int minZ, int maxZ, F&& visit) const
 	{
-		x0 = std::max(0, x0);
-		y0 = std::max(0, y0);
+		minX = std::max(0, minX);
+		minY = std::max(0, minY);
 		for (int z = std::max(0, minZ); z <= std::min(MAX_Z, maxZ); ++z) {
-			for (int cellX = x0 >> CELL_BITS; cellX <= (x1 >> CELL_BITS); ++cellX) {
-				for (int cellY = y0 >> CELL_BITS; cellY <= (y1 >> CELL_BITS); ++cellY) {
+			for (int cellX = minX >> CELL_BITS; cellX <= (maxX >> CELL_BITS); ++cellX) {
+				for (int cellY = minY >> CELL_BITS; cellY <= (maxY >> CELL_BITS); ++cellY) {
 					auto found = m_creatureCells.find(cellKey(cellX, cellY, z));
 					if (found != m_creatureCells.end()) {
 						for (uint32_t creatureId : found->second) {
-							f(creatureId);
+							visit(creatureId);
 						}
 					}
 				}
@@ -143,7 +143,7 @@ private:
 
 		// Calls f(Tile&) for every tile; constness is applied by the Map wrappers.
 		template <class F>
-		void forEachTile(F&& f) const
+		void forEachTile(F&& visit) const
 		{
 			for (const auto& floor : floors) {
 				if (!floor) {
@@ -151,7 +151,7 @@ private:
 				}
 				for (const auto& tile : *floor) {
 					if (tile) {
-						f(*tile);
+						visit(*tile);
 					}
 				}
 			}

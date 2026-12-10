@@ -53,9 +53,9 @@ public:
 	T& add(Args&&... args)
 	{
 		auto child = std::make_unique<T>(std::forward<Args>(args)...);
-		T& ref = *child;
+		T& adopted = *child;
 		adopt(std::move(child));
-		return ref;
+		return adopted;
 	}
 	Widget& adopt(std::unique_ptr<Widget> child); // takes ownership, returns the child
 	void remove(Widget& child);
@@ -105,15 +105,15 @@ public:
 
 	// --- called by Gui
 	void layout(sf::Vector2f parentSize);
-	void update(float dt);
-	void draw(const DrawContext& ctx) const;
+	void update(float deltaSeconds);
+	void draw(const DrawContext& context) const;
 	Widget* hitTest(sf::Vector2f global);
 	void collectFocusable(std::vector<Widget*>& out);
 
 	// --- behaviour hooks; `local` is relative to the widget's top-left corner
 	virtual void onLayout(sf::Vector2f parentSize) {}
-	virtual void onUpdate(float dt) {}
-	virtual void onDraw(const DrawContext& ctx) const {}
+	virtual void onUpdate(float deltaSeconds) {}
+	virtual void onDraw(const DrawContext& context) const {}
 	virtual void onMousePress(sf::Vector2f local, sf::Mouse::Button button) {}
 	virtual void onMouseDrag(sf::Vector2f local) {}
 	virtual void onMouseRelease(sf::Vector2f local, sf::Mouse::Button button, bool inside) {}

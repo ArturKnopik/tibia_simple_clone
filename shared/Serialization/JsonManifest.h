@@ -24,13 +24,13 @@ struct JsonDocument
 
 // Reads `mainFile` and every file it lists, main file first, then in list order. Fails on a missing or
 // invalid file, a file listed twice, or a path leaving the main file's directory.
-bool loadJsonManifest(const std::filesystem::path& mainFile, std::vector<JsonDocument>& docs, std::string& error);
+bool loadJsonManifest(const std::filesystem::path& mainFile, std::vector<JsonDocument>& documents, std::string& error);
 
 // Elements described by one document: the entries of its `arrayKey` array, or, for a sub-file without that
 // key, the document itself as a single element.
-std::vector<const nlohmann::json*> jsonElements(const JsonDocument& doc, const char* arrayKey);
+std::vector<const nlohmann::json*> jsonElements(const JsonDocument& document, const char* arrayKey);
 
 // Writes `j` to `path` (creating parent folders), one element per line for arrays of objects.
-bool writeJsonFile(const std::filesystem::path& path, const nlohmann::ordered_json& j); // keeps key order
+bool writeJsonFile(const std::filesystem::path& path, const nlohmann::ordered_json& content); // keeps key order
 
 } // namespace g2d

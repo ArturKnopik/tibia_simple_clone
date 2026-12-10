@@ -19,7 +19,7 @@ enum class Direction : uint8_t
 	West = 3
 };
 
-inline bool isValidDirection(uint8_t d) { return d <= 3; }
+inline bool isValidDirection(uint8_t direction) { return direction <= 3; }
 
 struct Position
 {
@@ -30,51 +30,51 @@ struct Position
 	auto operator<=>(const Position&) const = default;
 
 	// Returns the neighbouring position; returns *this unchanged when it would leave the coordinate space.
-	Position moved(Direction d) const
+	Position moved(Direction direction) const
 	{
-		int nx = x, ny = y;
-		switch (d) {
+		int movedX = x, movedY = y;
+		switch (direction) {
 			case Direction::North:
-				--ny;
+				--movedY;
 				break;
 			case Direction::South:
-				++ny;
+				++movedY;
 				break;
 			case Direction::East:
-				++nx;
+				++movedX;
 				break;
 			case Direction::West:
-				--nx;
+				--movedX;
 				break;
 		}
-		if (nx < 0 || ny < 0 || nx > MAX_COORDINATE || ny > MAX_COORDINATE) {
+		if (movedX < 0 || movedY < 0 || movedX > MAX_COORDINATE || movedY > MAX_COORDINATE) {
 			return *this;
 		}
-		return {static_cast<uint16_t>(nx), static_cast<uint16_t>(ny), z};
+		return {static_cast<uint16_t>(movedX), static_cast<uint16_t>(movedY), z};
 	}
 	uint64_t key() const { return (uint64_t(z) << 32) | (uint64_t(y) << 16) | uint64_t(x); }
 	std::string str() const
 	{
 		return "(" + std::to_string(x) + "," + std::to_string(y) + "," + std::to_string(z) + ")";
 	}
-	bool isAdjacent(const Position& o) const
+	bool isAdjacent(const Position& other) const
 	{
-		return z == o.z && std::abs(int(x) - int(o.x)) <= 1 && std::abs(int(y) - int(o.y)) <= 1;
+		return z == other.z && std::abs(int(x) - int(other.x)) <= 1 && std::abs(int(y) - int(other.y)) <= 1;
 	}
 };
 
 struct PositionHash
 {
-	size_t operator()(const Position& p) const noexcept { return std::hash<uint64_t>{}(p.key()); }
+	size_t operator()(const Position& position) const noexcept { return std::hash<uint64_t>{}(position.key()); }
 };
 
 inline Direction directionTo(const Position& from, const Position& to)
 {
-	int dx = int(to.x) - int(from.x), dy = int(to.y) - int(from.y);
-	if (std::abs(dx) > std::abs(dy)) {
-		return dx > 0 ? Direction::East : Direction::West;
+	int deltaX = int(to.x) - int(from.x), deltaY = int(to.y) - int(from.y);
+	if (std::abs(deltaX) > std::abs(deltaY)) {
+		return deltaX > 0 ? Direction::East : Direction::West;
 	}
-	return dy > 0 ? Direction::South : Direction::North;
+	return deltaY > 0 ? Direction::South : Direction::North;
 }
 
 } // namespace g2d

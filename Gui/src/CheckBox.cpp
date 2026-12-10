@@ -16,18 +16,22 @@ constexpr float LABEL_GAP = 6.f;
 
 CheckBox::CheckBox(std::string text, bool checked) : m_text(std::move(text)), m_checked(checked) {}
 
-void CheckBox::onDraw(const DrawContext& ctx) const
+void CheckBox::onDraw(const DrawContext& context) const
 {
-	const Theme& th = ctx.theme;
-	const sf::FloatRect r = globalBounds();
-	const sf::FloatRect box({r.position.x, r.position.y + (r.size.y - BOX_SIZE) / 2.f}, {BOX_SIZE, BOX_SIZE});
-	drawBevel(ctx.target, box, th.input, isHovered() ? th.accent : th.dark, isHovered() ? th.accent : th.light);
+	const Theme& theme = context.theme;
+	const sf::FloatRect rectangle = globalBounds();
+	const sf::FloatRect box({rectangle.position.x, rectangle.position.y + (rectangle.size.y - BOX_SIZE) / 2.f},
+	                        {BOX_SIZE, BOX_SIZE});
+	drawBevel(context.target, box, theme.input, isHovered() ? theme.accent : theme.dark,
+	          isHovered() ? theme.accent : theme.light);
 	if (m_checked) {
-		fillRect(ctx.target, {box.position + sf::Vector2f(3.f, 3.f), box.size - sf::Vector2f(6.f, 6.f)}, th.accent);
+		fillRect(context.target, {box.position + sf::Vector2f(3.f, 3.f), box.size - sf::Vector2f(6.f, 6.f)},
+		         theme.accent);
 	}
-	const sf::FloatRect label({box.position.x + BOX_SIZE + LABEL_GAP, r.position.y},
-	                          {r.size.x - BOX_SIZE - LABEL_GAP, r.size.y});
-	drawStringIn(ctx.target, th, m_text, label, th.textSize, isEnabled() ? th.text : th.textDisabled, Align::Left);
+	const sf::FloatRect label({box.position.x + BOX_SIZE + LABEL_GAP, rectangle.position.y},
+	                          {rectangle.size.x - BOX_SIZE - LABEL_GAP, rectangle.size.y});
+	drawStringIn(context.target, theme, m_text, label, theme.textSize, isEnabled() ? theme.text : theme.textDisabled,
+	             Align::Left);
 }
 
 void CheckBox::onMouseRelease(sf::Vector2f, sf::Mouse::Button button, bool inside)

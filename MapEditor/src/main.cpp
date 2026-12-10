@@ -7,11 +7,11 @@ int main(int argc, char** argv)
 {
 	std::string file, screenshot;
 	for (int i = 1; i < argc; ++i) {
-		std::string a = argv[i];
-		if (a == "--screenshot" && i + 1 < argc) {
+		std::string argument = argv[i];
+		if (argument == "--screenshot" && i + 1 < argc) {
 			screenshot = argv[++i];
 		} else {
-			file = a;
+			file = argument;
 		}
 	}
 	g2d::EditorApp app(g2d::findDataRoot(argv[0]));
