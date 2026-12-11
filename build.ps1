@@ -28,7 +28,7 @@ $Target = @()
 if ($What -notcontains 'all') { $Target = @($What | Select-Object -Unique | ForEach-Object { $targetMap[$_] }) }
 if ($What -contains 'tests') { $Test = $true }
 $root = $PSScriptRoot
-$buildDir = Join-Path $root 'vstudio'
+$buildDir = Join-Path $root 'build'
 
 . (Join-Path $root 'tools\lib\Prerequisites.ps1')
 $cmake = Find-CMake
@@ -51,16 +51,12 @@ if ($Clean -and (Test-Path $buildDir)) {
 $sw = [Diagnostics.Stopwatch]::StartNew()
 Push-Location $root
 try {
-    if (-not (Test-Path (Join-Path $buildDir 'CMakeCache.txt'))) {
-        Write-Host "`n== Configure ==" -ForegroundColor Cyan
-        & $cmake --preset windows -DGAME2D_BUILD_CLIENT=ON -DGAME2D_BUILD_EDITOR=ON -DGAME2D_BUILD_TESTS=ON
-        if ($LASTEXITCODE) { throw "configure failed ($LASTEXITCODE)" }
-    }
+    Invoke-CMakeConfigure $cmake 'default' $buildDir
 
     Write-Host "`n== Build ($Config) ==" -ForegroundColor Cyan
-    $buildArgs = @('--build', $buildDir, '--config', $Config, '--parallel')
+    $buildArgs = @('--build', '--preset', $Config.ToLower(), '--parallel')
     if ($Target.Count) { $buildArgs += @('--target') + $Target }
-    & $cmake @buildArgs -- /nologo /v:minimal
+    & $cmake @buildArgs
     if ($LASTEXITCODE) { throw "build failed ($LASTEXITCODE)" }
 
     $bin = Join-Path $buildDir "bin\$Config"

@@ -3,7 +3,8 @@
 local sign = Action()
 
 function sign.onUse(player, item, position)
-    player:sendMessage("Welcome to Aldwyn! The tower is east, the road east leads into the forest, a cave lies south.", MESSAGE_EVENT)
+    player:sendMessage("Welcome to Aldwyn! The tower is east, the road east leads into the forest, a cave lies south.",
+    ESSAGE_EVENT)
 end
 
 sign:aid(1001)

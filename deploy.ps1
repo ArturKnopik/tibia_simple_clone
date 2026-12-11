@@ -4,9 +4,9 @@
 
 .DESCRIPTION
   deployment\
-    Server\   Server.exe + DLLs, config\config.lua, Data\ (accounts, items.json + items\,
-              assets.json), Maps\, Lua\ (monsters, spawns, scripts)
-    Client\   Client.exe + DLLs, Assets\, Data\items.json + Data\items\, Datassets.json
+    Server\   Server.exe + DLLs, config\config.lua, Data\ (accounts, assets.json + assets\ + items\),
+              Maps\, Lua\ (monsters, spawns, scripts)
+    Client\   Client.exe + DLLs, Assets\, Data\assets.json + Data\assets\ + Data\items\
 
   DLLs are found by walking each executable's imports (dumpbin), so only what is really needed is
   copied, including the MSVC runtime (no VC++ Redistributable install needed on the target PC).
@@ -31,7 +31,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
-$bin = Join-Path $root "vstudio\bin\$Config"
+$bin = Join-Path $root "build\bin\$Config"
 
 function Find-VsPath {
     $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
@@ -119,19 +119,20 @@ Write-Host "`n== Server -> $serverOut ==" -ForegroundColor Cyan
 Copy-WithDependencies (Join-Path $bin 'Server.exe') $serverOut
 Copy-Keep (Join-Path $root 'Server\config\config.lua') (Join-Path $serverOut 'config\config.lua') (-not $Overwrite)
 Copy-Keep (Join-Path $root 'Data\accounts.txt') (Join-Path $serverOut 'Data\accounts.txt') (-not $Overwrite)
-foreach ($f in 'items.json', 'assets.json') {
-    Copy-Keep (Join-Path $root "Data\$f") (Join-Path $serverOut "Data\$f") $false
+# asset manifest and the files it lists
+Copy-Keep (Join-Path $root 'Data\assets.json') (Join-Path $serverOut 'Data\assets.json') $false
+foreach ($d in 'assets', 'items') {
+    Copy-Item (Join-Path $root "Data\$d") (Join-Path $serverOut 'Data') -Recurse -Force
 }
-# sub-files listed by items.json
-Copy-Item (Join-Path $root 'Data\items') (Join-Path $serverOut 'Data') -Recurse -Force
 Copy-Item (Join-Path $root 'Maps') $serverOut -Recurse -Force
 Copy-Item (Join-Path $root 'Lua') $serverOut -Recurse -Force
 
 Write-Host "`n== Client -> $clientOut ==" -ForegroundColor Cyan
 Copy-WithDependencies (Join-Path $bin 'Client.exe') $clientOut
-Copy-Keep (Join-Path $root 'Data\items.json') (Join-Path $clientOut 'Data\items.json') $false
-Copy-Item (Join-Path $root 'Data\items') (Join-Path $clientOut 'Data') -Recurse -Force
-Copy-Keep (Join-Path $root 'Datassets.json') (Join-Path $clientOut 'Datassets.json') $false
+Copy-Keep (Join-Path $root 'Data\assets.json') (Join-Path $clientOut 'Data\assets.json') $false
+foreach ($d in 'assets', 'items') {
+    Copy-Item (Join-Path $root "Data\$d") (Join-Path $clientOut 'Data') -Recurse -Force
+}
 Copy-Item (Join-Path $root 'Assets') $clientOut -Recurse -Force
 
 foreach ($d in $serverOut, $clientOut) {

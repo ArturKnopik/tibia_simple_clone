@@ -1,0 +1,22 @@
+# Engine libraries shared by Server, Client, MapEditor and Tests. Each folder is one static library with its
+# public headers in include/<Name>/ (see cmake/Game2DComponents.cmake). Dependency order:
+#   Core, Serialization, Sprite  (no engine dependencies)
+#   Item      -> Core, Sprite
+#   Map       -> Core, Item                      (Tile, Map, Pathfinding, Viewport, map file format)
+#   Assets    -> Item, Sprite, Serialization     (asset manifest: items, outfits, animations)
+#   Network   -> Core                            (TCP framing, NetworkMessage)
+#   Protocol  -> Network, Map, Item              (client/server packets)
+#   Render    -> Assets, Sprite, SFML            (sprite atlas; client and editor only)
+#   Gui       -> SFML                            (game-independent GUI toolkit; client and editor only)
+add_subdirectory(Core)
+add_subdirectory(Serialization)
+add_subdirectory(Sprite)
+add_subdirectory(Item)
+add_subdirectory(Map)
+add_subdirectory(Assets)
+add_subdirectory(Network)
+add_subdirectory(Protocol)
+if(GAME2D_BUILD_CLIENT OR GAME2D_BUILD_EDITOR)
+  add_subdirectory(Render)
+  add_subdirectory(Gui)
+endif()

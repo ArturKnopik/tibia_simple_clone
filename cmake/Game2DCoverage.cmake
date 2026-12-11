@@ -2,7 +2,7 @@
 # use a separate build directory (build-coverage) and the Debug configuration.
 # - MSVC / clang-cl: full PDBs without incremental linking, which OpenCppCoverage reads (no code changes needed);
 # - GCC / Clang: gcov instrumentation (--coverage), read by gcovr (Clang through `llvm-cov gcov`).
-# Applies to every target defined after this file is included (shared, Server, Client, MapEditor, Gui, Tests).
+# Applies to every target defined after this file is included (Libraries, Server, Client, MapEditor, Tests).
 if(NOT GAME2D_COVERAGE)
   return()
 endif()

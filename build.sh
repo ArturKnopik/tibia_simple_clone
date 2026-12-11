@@ -8,7 +8,7 @@
 #   ./build.sh all --clean --config Debug
 #
 # Options: --config Release|Debug, --clean, --test, --vcpkg-root <path> (default $VCPKG_ROOT).
-# Build directory: build-linux/ (vstudio/ belongs to the Visual Studio build on Windows).
+# Build directory: build/ (CMake preset "unix").
 # Exit codes: 0 ok, 1 build/test failure, 2 missing tools.
 set -euo pipefail
 
@@ -49,21 +49,16 @@ echo "cmake : $cmake_exe ($("$cmake_exe" --version | head -n1))"
 echo "c++   : $cxx"
 echo "vcpkg : $vcpkg_root"
 
-build_dir="$root/build-linux"
+build_dir="$root/build"
 if [ "$clean" = 1 ] && [ -d "$build_dir" ]; then
-    echo "Removing build-linux..."
+    echo "Removing build..."
     rm -rf "$build_dir"
 fi
 
 start=$(date +%s)
 if [ ! -f "$build_dir/CMakeCache.txt" ]; then
     printf '\n== Configure ==\n'
-    generator=()
-    if command -v ninja >/dev/null 2>&1; then generator=(-G "Ninja Multi-Config"); fi
-    "$cmake_exe" -S "$root" -B "$build_dir" ${generator[@]+"${generator[@]}"} \
-        -DCMAKE_TOOLCHAIN_FILE="$vcpkg_root/scripts/buildsystems/vcpkg.cmake" \
-        -DCMAKE_CXX_COMPILER="$cxx" -DCMAKE_BUILD_TYPE="$config" \
-        -DGAME2D_BUILD_CLIENT=ON -DGAME2D_BUILD_EDITOR=ON -DGAME2D_BUILD_TESTS=ON
+    (cd "$root" && "$cmake_exe" --preset unix -DCMAKE_CXX_COMPILER="$cxx" -DCMAKE_BUILD_TYPE="$config")
 fi
 
 printf '\n== Build (%s) ==\n' "$config"
@@ -71,7 +66,7 @@ build_args=(--build "$build_dir" --config "$config" --parallel)
 if [ ${#targets[@]} -gt 0 ]; then build_args+=(--target "${targets[@]}"); fi
 "$cmake_exe" "${build_args[@]}"
 
-# Ninja Multi-Config puts binaries in bin/<Config>, single-config generators in bin/
+# multi-config generators put binaries in bin/<Config>, single-config generators in bin/
 bin="$build_dir/bin/$config"
 [ -d "$bin" ] || bin="$build_dir/bin"
 printf '\n== Output: %s ==\n' "$bin"

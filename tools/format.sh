@@ -30,7 +30,7 @@ case $version in
 esac
 
 cd "$root"
-mapfile -d '' files < <(find shared Server Client MapEditor Gui Tests -type f \( -name '*.cpp' -o -name '*.h' \) -print0)
+mapfile -d '' files < <(find Libraries Server Client MapEditor Tests -type f \( -name '*.cpp' -o -name '*.h' \) -print0)
 
 if [ "$check" = 1 ]; then
     if ! "$exe" --dry-run --Werror --style=file "${files[@]}"; then

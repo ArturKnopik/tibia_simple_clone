@@ -9,6 +9,8 @@
 --       creature:registerEvent(name) (any time, e.g. in onLogin) / creature:unregisterEvent(name).
 --   GlobalEvent(name) with onStartup / onShutdown / onThink (ev:interval(ms))
 --   TalkAction(words) with onSay(player, words, param); return false to let the text through as speech
+--   Spell(words):register{level, mana, cooldown, range, area, minDamage, maxDamage, effect, missile, message}
+--       Cast by saying the words. range = 0 centres the area on the caster; range > 0 needs an attack target.
 --   Action() with onUse(player, item, position); ev:id(itemId...) / ev:aid(actionId...); return false = not handled
 --   MoveEvent() with onStepIn(creature, item, position); ev:id(...) / ev:aid(...)
 --   EventCallback() with any of
@@ -21,7 +23,7 @@
 
 local function registerTyped(self, kind, value)
     self.keys = self.keys or {}
-    table.insert(self.keys, {kind, value})
+    table.insert(self.keys, { kind, value })
 end
 
 -- ------------------------------------------------------------------ data definitions
@@ -50,12 +52,18 @@ end
 -- ------------------------------------------------------------------ events
 
 local CREATURE_EVENT_HANDLERS = {
-    onLogin = "login", onLogout = "logout", onMove = "move", onThink = "think",
-    onHealthChange = "healthchange", onAdvance = "advance", onDeath = "death", onKill = "kill",
+    onLogin = "login",
+    onLogout = "logout",
+    onMove = "move",
+    onThink = "think",
+    onHealthChange = "healthchange",
+    onAdvance = "advance",
+    onDeath = "death",
+    onKill = "kill",
 }
 
 function CreatureEvent(name)
-    local event = {name = name}
+    local event = { name = name }
     function event:register()
         local any = false
         for handler, eventType in pairs(CREATURE_EVENT_HANDLERS) do
@@ -66,35 +74,51 @@ function CreatureEvent(name)
         end
         assert(any, "CreatureEvent '" .. self.name .. "' has no handler")
     end
+
     return event
 end
 
 function GlobalEvent(name)
-    local event = {name = name, intervalMilliseconds = 1000}
+    local event = { name = name, intervalMilliseconds = 1000 }
     function event:interval(milliseconds) self.intervalMilliseconds = milliseconds end
+
     function event:register()
         if self.onStartup then Engine.registerGlobalEvent(self.name, "startup", self.onStartup) end
         if self.onShutdown then Engine.registerGlobalEvent(self.name, "shutdown", self.onShutdown) end
         if self.onThink then Engine.registerGlobalEvent(self.name, "think", self.onThink, self.intervalMilliseconds) end
     end
+
     return event
 end
 
 function TalkAction(...)
-    local event = {words = {...}}
+    local event = { words = { ... } }
     function event:register()
         assert(self.onSay, "TalkAction without onSay")
         for _, words in ipairs(self.words) do
             Engine.registerTalkAction(words, self.onSay)
         end
     end
+
     return event
+end
+
+function Spell(words)
+    return {
+        register = function(self, definition)
+            definition = definition or {}
+            definition.words = words
+            Engine.registerSpell(definition)
+        end
+    }
 end
 
 local function keyedEvent(handlerName, registerFunction)
     local event = {}
-    function event:id(...) for _, value in ipairs({...}) do registerTyped(self, "id", value) end end
-    function event:aid(...) for _, value in ipairs({...}) do registerTyped(self, "aid", value) end end
+    function event:id(...) for _, value in ipairs({ ... }) do registerTyped(self, "id", value) end end
+
+    function event:aid(...) for _, value in ipairs({ ... }) do registerTyped(self, "aid", value) end end
+
     function event:register()
         assert(self[handlerName], "missing " .. handlerName)
         assert(self.keys, "call :id() or :aid() before :register()")
@@ -102,6 +126,7 @@ local function keyedEvent(handlerName, registerFunction)
             registerFunction(key[1], key[2], self[handlerName])
         end
     end
+
     return event
 end
 
@@ -113,7 +138,7 @@ function MoveEvent()
     return keyedEvent("onStepIn", Engine.registerMoveEvent)
 end
 
-local CALLBACKS = {"onLook", "onMoveItem", "onEquip", "onDeEquip", "onTargetCombat", "onGainExperience", "onTransition"}
+local CALLBACKS = { "onLook", "onMoveItem", "onEquip", "onDeEquip", "onTargetCombat", "onGainExperience", "onTransition" }
 
 function EventCallback()
     local event = {}
@@ -127,5 +152,6 @@ function EventCallback()
         end
         assert(any, "EventCallback without callbacks")
     end
+
     return event
 end

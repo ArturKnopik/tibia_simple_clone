@@ -4,13 +4,13 @@
   runs them under OpenCppCoverage and writes an HTML report, a Cobertura XML and a text summary.
 
 .DESCRIPTION
-  Build directory: build-coverage\ (separate from vstudio\, so the normal Release build is not touched).
+  Build directory: build-coverage\ (CMake preset "coverage", separate from build\, so the normal build is not touched).
   Output (default build-coverage\coverage\):
     html\index.html   HTML report (per file, line by line)
     coverage.xml      Cobertura XML (CI tools, IDE plugins)
     summary.txt       per-module line coverage, also printed to the console
     tests.xml         GoogleTest results
-  Counted sources: shared, Server, Client, MapEditor, Gui (tests and third-party code are excluded).
+  Counted sources: Libraries, Server, Client, MapEditor (tests and third-party code are excluded).
   Exit codes: 0 ok, 1 build/test failure or coverage below -FailUnder, 2 missing tools.
 
 .EXAMPLE
@@ -34,7 +34,7 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $buildDir = Join-Path $root 'build-coverage'
 if (-not $OutDir) { $OutDir = Join-Path $buildDir 'coverage' }
-$modules = 'shared', 'Server', 'Client', 'MapEditor', 'Gui'
+$modules = 'Libraries', 'Server', 'Client', 'MapEditor'
 $config = 'Debug'
 
 . (Join-Path $PSScriptRoot 'lib\Prerequisites.ps1')
@@ -62,14 +62,10 @@ if ($Clean -and (Test-Path $buildDir)) {
 Push-Location $root
 try {
     if (-not $NoBuild) {
-        if (-not (Test-Path (Join-Path $buildDir 'CMakeCache.txt'))) {
-            Write-Host "`n== Configure (coverage) ==" -ForegroundColor Cyan
-            # Client/editor stay on: Tests links game_client_core, map_editor_core and game_gui
-            & $cmake --preset windows -B $buildDir -DGAME2D_COVERAGE=ON -DGAME2D_BUILD_CLIENT=ON -DGAME2D_BUILD_EDITOR=ON -DGAME2D_BUILD_TESTS=ON
-            if ($LASTEXITCODE) { throw "configure failed ($LASTEXITCODE)" }
-        }
+        # preset "coverage": GAME2D_COVERAGE=ON, client/editor on (Tests links their libraries)
+        Invoke-CMakeConfigure $cmake 'coverage' $buildDir
         Write-Host "`n== Build Tests ($config) ==" -ForegroundColor Cyan
-        & $cmake --build $buildDir --config $config --target Tests --parallel -- /nologo /v:minimal
+        & $cmake --build --preset coverage --parallel
         if ($LASTEXITCODE) { throw "build failed ($LASTEXITCODE)" }
     }
 

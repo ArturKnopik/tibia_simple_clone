@@ -27,7 +27,7 @@ function Get-VsInstallPaths {
     @(& $vswhere -all -products * -prerelease -property installationPath)
 }
 
-# Visual Studio (or Build Tools) 2022 with the C++ workload: required by the "windows" CMake preset.
+# MSVC compiler from Visual Studio (or Build Tools) 2022 with the C++ workload: CMake builds with it on Windows.
 function Find-VisualStudio {
     $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
     if (-not (Test-Path $vswhere)) { return $null }
@@ -83,6 +83,24 @@ function Find-OpenCppCoverage([string]$Candidate) {
         if (Test-Path $p) { return $p }
     }
     $null
+}
+
+# Configures <BuildDir> with a CMake preset when it has no cache yet, or again from scratch (--fresh) when it was
+# configured with another generator (e.g. Ninja by an IDE): the presets pin "Visual Studio 17 2022".
+function Invoke-CMakeConfigure([string]$CMake, [string]$Preset, [string]$BuildDir) {
+    $cache = Join-Path $BuildDir 'CMakeCache.txt'
+    $fresh = $false
+    if (Test-Path $cache) {
+        $generator = (Select-String -Path $cache -Pattern '^CMAKE_GENERATOR:INTERNAL=(.*)$').Matches.Groups[1].Value
+        if ($generator -eq 'Visual Studio 17 2022') { return }
+        Write-Host "$BuildDir was configured with '$generator'; configuring it again with the preset" -ForegroundColor Yellow
+        $fresh = $true
+    }
+    Write-Host "`n== Configure (preset $Preset) ==" -ForegroundColor Cyan
+    $configureArgs = @('--preset', $Preset)
+    if ($fresh) { $configureArgs += '--fresh' }
+    & $CMake @configureArgs
+    if ($LASTEXITCODE) { throw "configure failed ($LASTEXITCODE)" }
 }
 
 # Install hints, kept in one place so every script prints the same advice.

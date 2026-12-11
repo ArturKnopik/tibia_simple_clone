@@ -30,15 +30,18 @@ OpenCppCoverage or gcovr). If something is missing it lists all missing tools wi
 The detection lives in `tools/lib/Prerequisites.ps1` and `tools/lib/prerequisites.sh`.
 
 Coverage (`tools/coverage.*`) builds `Tests` in Debug with `-DGAME2D_COVERAGE=ON` in `build-coverage/`
-(MSVC + OpenCppCoverage on Windows, gcc/clang `--coverage` + gcovr on Linux) and counts `shared`, `Server`,
-`Client`, `MapEditor` and `Gui`. `-FailUnder <percent>` / `--fail-under <percent>` turns it into a gate.
+(MSVC + OpenCppCoverage on Windows, gcc/clang `--coverage` + gcovr on Linux) and counts `Libraries`, `Server`,
+`Client` and `MapEditor`. `-FailUnder <percent>` / `--fail-under <percent>` turns it into a gate.
 CI runs it as the **Code coverage** job and uploads the report as the `coverage-report` artifact.
 
 ## Code rules
 
 * C++20; follow `.clang-format` (braces on every `if`/`for`/`while`), `.editorconfig` for other files.
-* Small functions; split files by responsibility (see `Client/src/ui/`, `Gui/`).
+* Small functions; split files by responsibility (see `Client/Ui/`, `Libraries/Gui/`).
+* New code goes into a component library (`Libraries/`, `Server/<Component>/`, `Client/<Component>/`,
+  `MapEditor/<Component>/`: `include/` + `src/`, declared with `game2d_library`); the `App/` folders only hold
+  application glue. Declare every dependency the headers need as `PUBLIC`, the rest as `PRIVATE`.
 * Every new feature or fix comes with a test in `Tests/` when it can be tested headless.
 * Never log or send passwords; never commit real credentials, keys or `Data/players/`.
 * Network protocol changes: bump `PROTOCOL_VERSION`.
-* Generated files (`Data/items.json` + `Data/items/`, `Maps/*.json`, `Assets/**/*.png`) change only through `tools/gen_*.py`.
+* Generated files (`Data/assets.json`, `Data/assets/`, `Data/items/`, `Maps/*.json`, `Assets/**/*.png`) change only through `tools/gen_*.py`.

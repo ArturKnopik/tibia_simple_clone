@@ -6,8 +6,7 @@ port = 7171
 -- files
 accountsFile = "Data/accounts.txt"
 playersDirectory = "Data/players"         -- one Lua file per character
-itemsFile = "Data/items.json"        -- item appearance (asset); item attributes are set in Lua/items
-assetsFile = "Data/assets.json"      -- outfits, magic effects, missiles (asset)
+assetsFile = "Data/assets.json"      -- asset manifest: items, outfits, effects, missiles (game item attributes: Lua/items)
 map = "Maps/world.json"              -- the one world map
 luaDirectory = "Lua"
 
