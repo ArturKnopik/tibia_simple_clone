@@ -13,7 +13,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
-$dirs = 'shared', 'Server', 'Client', 'MapEditor', 'Gui', 'Tests'
+$dirs = 'Libraries', 'Server', 'Client', 'MapEditor', 'Tests'
 
 . (Join-Path $PSScriptRoot 'lib\Prerequisites.ps1')
 $exe = Find-ClangFormat $ClangFormat

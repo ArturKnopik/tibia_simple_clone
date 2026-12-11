@@ -15,6 +15,7 @@
 #include "Server.h"
 
 #include <queue>
+#include <sstream>
 #include <sol/sol.hpp>
 
 using namespace g2d;
@@ -353,6 +354,11 @@ TEST_F(World, FullScenario)
 	}
 	ASSERT_TRUE(pump([&] { return firstClient->world.center.z == 7; }));
 	EXPECT_EQ(firstClient->world.center, (Position{15, 22, 7}));
+	{
+		const auto* self = firstClient->world.self();
+		ASSERT_NE(self, nullptr);
+		EXPECT_EQ(self->walkMilliseconds, 0); // the ladder lands on other x/y: moved at once, no walk animation
+	}
 
 	// one world map: the road east of town leads straight into the forest, streamed in slices only
 	const size_t descriptionsBefore = firstClient->count(ServerOp::MapDescription);
@@ -377,8 +383,8 @@ TEST_F(World, FullScenario)
 	// Lua reacted to world events
 	Player* knight = game->getPlayerByName("Knight");
 	ASSERT_NE(knight, nullptr);
-	EXPECT_EQ(knight->storage["logins"], 1);
-	EXPECT_GT(knight->storage["steps"], 20);
+	EXPECT_EQ(knight->storage[1], 1);
+	EXPECT_GT(knight->storage[3], 20);
 	EXPECT_EQ(game->scripts().errorCount(), 0u);
 	EXPECT_EQ(game->npcIds().size(), 2u);
 
@@ -465,6 +471,7 @@ TEST_F(World, MonstersChaseFightAndDie)
 		EXPECT_EQ(player->attackTarget, 0u);
 		game->removeCreature(unseen->id());
 	}
+	const uint64_t experienceBeforeRat = player->experience;
 	{
 		auto outgoingMessage = message(ClientOp::Attack);
 		outgoingMessage.add<uint32_t>(ratId);
@@ -475,8 +482,8 @@ TEST_F(World, MonstersChaseFightAndDie)
 	EXPECT_GE(client->count(ServerOp::AttackTarget), 2u); // confirmed, then cleared on death
 	EXPECT_GE(client->count(ServerOp::AnimatedText), 1u);
 	EXPECT_GE(client->count(ServerOp::CreatureHealth), 1u);
-	ASSERT_TRUE(pump([&] { return client->world.stats.experience >= 8; }));
-	EXPECT_EQ(player->experience, 8u);
+	ASSERT_TRUE(pump([&] { return client->world.stats.experience >= experienceBeforeRat + 8; }));
+	EXPECT_EQ(player->experience, experienceBeforeRat + 8);
 	const Tile* corpseTile = game->map().getTile(ratPosition); // the rat may have moved: search near it
 	bool corpse = corpseTile && std::any_of(corpseTile->items().begin(), corpseTile->items().end(),
 	                                        [](auto& item) { return item.typeId == 90; });
@@ -582,7 +589,7 @@ TEST_F(World, InventoryDragDropAndUse)
 		const sol::table save = lua.script_file((playersDirectory / "Knight.lua").string());
 		EXPECT_EQ(save.get<sol::table>("inventory").size(), 4u); // coins, 10 coins, potions, sword
 	}
-	const int64_t logins = player->storage.at("logins");
+	const int64_t logins = player->storage.at(1);
 
 	// after logging in again the saved inventory and storage come back (and no new starter items)
 	client.reset();
@@ -597,7 +604,7 @@ TEST_F(World, InventoryDragDropAndUse)
 	EXPECT_EQ(stacks, 4u);
 	player = game->getPlayerByName("Knight");
 	ASSERT_NE(player, nullptr);
-	EXPECT_EQ(player->storage.at("logins"), logins + 1);
+	EXPECT_EQ(player->storage.at(1), logins + 1);
 }
 
 // Monsters and NPCs nobody can see do not think; a ranged monster shows its missile.
@@ -732,4 +739,247 @@ TEST_F(World, AttackTargetLostOutOfSight)
 	EXPECT_EQ(client->world.knownCreatures().count(ratId), 1u);
 	EXPECT_TRUE(player->knownCreatures.contains(ratId));
 	game->removeCreature(ratId);
+}
+
+// The player keeps swinging at a chosen target on the auto-attack timer, without another click.
+TEST_F(World, PlayerAutoAttackRepeats)
+{
+	auto client = enter("test@example.com", "TestPassword123");
+	ASSERT_TRUE(client->inWorld);
+	ASSERT_TRUE(walkTo(*client, {20, 15, 7})) << client->world.center.str();
+	Player* player = game->getPlayerByName("Knight");
+	ASSERT_NE(player, nullptr);
+	Monster* skeleton = game->createMonster("Skeleton", {21, 15, 7});
+	ASSERT_NE(skeleton, nullptr);
+	const uint32_t skeletonId = skeleton->id();
+	ASSERT_TRUE(pump(
+	    [&] {
+		    Creature* creature = game->getCreature(skeletonId);
+		    return creature && creature->position.isAdjacent(player->position);
+	    },
+	    10000ms));
+	{
+		auto attackMessage = message(ClientOp::Attack);
+		attackMessage.add<uint32_t>(skeletonId);
+		client->send(std::move(attackMessage));
+	}
+	ASSERT_TRUE(pump([&] { return player->attackTarget == skeletonId; }));
+	const auto beforeFirst = player->nextAttackAt;
+	ASSERT_TRUE(pump([&] { return player->nextAttackAt != beforeFirst; }, 5000ms)) << "no first swing";
+	const auto afterFirst = player->nextAttackAt;
+	ASSERT_TRUE(pump([&] { return player->nextAttackAt != afterFirst; }, 5000ms)) << "no second swing";
+	game->removeCreature(skeletonId);
+}
+
+// Spells come from Lua (Lua/spells): saying the words spends mana, starts the cooldown and hits the target.
+TEST_F(World, SpellSpendsManaAndRespectsCooldown)
+{
+	auto client = enter("test@example.com", "TestPassword123");
+	ASSERT_TRUE(client->inWorld);
+	ASSERT_TRUE(walkTo(*client, {20, 15, 7})) << client->world.center.str();
+	Player* player = game->getPlayerByName("Knight");
+	ASSERT_NE(player, nullptr);
+	ASSERT_GT(player->maxMana, 0);
+	EXPECT_EQ(player->mana, player->maxMana);
+	ASSERT_TRUE(pump([&] { return client->world.stats.maxMana == uint32_t(player->maxMana); }));
+
+	// the sample spells are loaded at startup and the lookup is case-insensitive
+	const Spell* spell = game->scripts().findSpell("Exori Vis");
+	ASSERT_NE(spell, nullptr);
+	EXPECT_EQ(spell->mana, 10);
+	EXPECT_EQ(spell->range, 4);
+	// duplicate incantations are rejected (case-insensitively)
+	std::string duplicateError;
+	EXPECT_FALSE(game->scripts().runString("Spell('EXORI VIS'):register{level = 1}", duplicateError));
+	EXPECT_FALSE(duplicateError.empty());
+	EXPECT_NE(game->scripts().findSpell("exori vis"), nullptr);
+
+	const auto say = [&](const std::string& text) {
+		auto outgoingMessage = message(ClientOp::Say);
+		outgoingMessage.addString(text);
+		client->send(std::move(outgoingMessage));
+	};
+	Monster* rat = game->createMonster("Rat", {22, 15, 7});
+	ASSERT_NE(rat, nullptr);
+	const uint32_t ratId = rat->id();
+	{
+		auto attackMessage = message(ClientOp::Attack);
+		attackMessage.add<uint32_t>(ratId);
+		client->send(std::move(attackMessage));
+	}
+	ASSERT_TRUE(pump([&] { return player->attackTarget == ratId; }));
+
+	const int manaBefore = player->mana;
+	const size_t missiles = client->count(ServerOp::DistanceEffect);
+	say("exori vis");
+	ASSERT_TRUE(pump([&] { return player->mana == manaBefore - 10; })) << "the spell did not cost mana";
+	EXPECT_TRUE(pump([&] { return client->count(ServerOp::DistanceEffect) > missiles; }));
+	EXPECT_TRUE(pump([&] { return client->world.stats.mana == uint32_t(player->mana); }));
+
+	// while the cooldown runs the same words cost nothing and a status message explains why
+	const int manaAfterCast = player->mana;
+	say("exori vis");
+	ASSERT_TRUE(pump([&] {
+		return std::any_of(client->world.chat.begin(), client->world.chat.end(), [](const auto& line) {
+			return line.text == "You must wait before casting this spell again.";
+		});
+	}));
+	EXPECT_EQ(player->mana, manaAfterCast);
+
+	// mana regenerates once it was spent
+	ASSERT_TRUE(pump([&] { return player->mana > manaAfterCast; }, 5000ms)) << "mana did not regenerate";
+
+	// not enough mana: nothing is spent and the cooldown is not started
+	std::string error;
+	ASSERT_TRUE(game->scripts().runString("Spell('test costly'):register{level = 1, mana = 50, cooldown = 0}", error))
+	    << error;
+	player->mana = 5;
+	say("test costly");
+	ASSERT_TRUE(pump([&] {
+		return std::any_of(client->world.chat.begin(), client->world.chat.end(),
+		                   [](const auto& line) { return line.text == "Not enough mana."; });
+	}));
+	EXPECT_FALSE(player->spellCooldowns.contains("test costly"));
+	EXPECT_LT(player->mana, 50);
+
+	// the level requirement is checked before any mana is spent
+	ASSERT_TRUE(game->scripts().runString("Spell('test legendary'):register{level = 50, mana = 0}", error)) << error;
+	say("test legendary");
+	ASSERT_TRUE(pump([&] {
+		return std::any_of(client->world.chat.begin(), client->world.chat.end(),
+		                   [](const auto& line) { return line.text == "You need level 50 to cast this spell."; });
+	}));
+	EXPECT_FALSE(player->spellCooldowns.contains("test legendary"));
+	game->removeCreature(ratId);
+}
+
+// An AoE spell damages every monster standing on its area tiles; monsters outside the area are untouched.
+TEST_F(World, AreaSpellHitsEveryMonsterInTheArea)
+{
+	auto client = enter("test@example.com", "TestPassword123");
+	ASSERT_TRUE(client->inWorld);
+	ASSERT_TRUE(walkTo(*client, {20, 15, 7})) << client->world.center.str();
+	std::string error;
+	ASSERT_TRUE(game->scripts().runString(
+	    "Spell('test nova'):register{level = 1, mana = 0, cooldown = 0, "
+	    "area = {{0,0},{1,0},{0,1},{-1,0},{0,-1}}, minDamage = 50, maxDamage = 50, effect = 'puff'}",
+	    error))
+	    << error;
+
+	Monster* first = game->createMonster("Rat", {20, 14, 7});
+	Monster* second = game->createMonster("Rat", {21, 15, 7});
+	Monster* outside = game->createMonster("Rat", {23, 15, 7});
+	ASSERT_NE(first, nullptr);
+	ASSERT_NE(second, nullptr);
+	ASSERT_NE(outside, nullptr);
+	const uint32_t firstId = first->id(), secondId = second->id(), outsideId = outside->id();
+	for (Monster* monster : {first, second, outside}) {
+		monster->nextThinkAt = Creature::Clock::time_point::max(); // keep them on their tiles for the test
+	}
+	const size_t effects = client->count(ServerOp::MagicEffect);
+	auto outgoingMessage = message(ClientOp::Say);
+	outgoingMessage.addString("test nova");
+	client->send(std::move(outgoingMessage));
+
+	ASSERT_TRUE(pump([&] { return game->getCreature(firstId) == nullptr && game->getCreature(secondId) == nullptr; }));
+	EXPECT_NE(game->getCreature(outsideId), nullptr);
+	EXPECT_GE(client->count(ServerOp::MagicEffect), effects + 5);
+	game->removeCreature(outsideId);
+}
+
+// Mana is part of the saved character and comes back on the next login.
+TEST_F(World, ManaIsSavedAndLoaded)
+{
+	auto client = enter("test@example.com", "TestPassword123");
+	ASSERT_TRUE(client->inWorld);
+	Player* player = game->getPlayerByName("Knight");
+	ASSERT_NE(player, nullptr);
+	player->mana = 42;
+	game->savePlayer(*player);
+	{
+		sol::state lua;
+		const sol::table save = lua.script_file((playersDirectory / "Knight.lua").string());
+		EXPECT_EQ(save.get<int>("mana"), 42);
+	}
+
+	client.reset();
+	ASSERT_TRUE(pump([&] { return game->getPlayerByName("Knight") == nullptr; }));
+	auto again = enter("test@example.com", "TestPassword123");
+	ASSERT_TRUE(again->inWorld);
+	player = game->getPlayerByName("Knight");
+	ASSERT_NE(player, nullptr);
+	EXPECT_GE(player->mana, 42);
+	EXPECT_LT(player->mana, player->maxMana);
+	ASSERT_TRUE(pump([&] { return again->world.stats.mana >= 42u; }));
+}
+
+// Decay (ItemType::decayTime / decayTo) runs on the game dispatcher: the instance turns into its target keeping its
+// attributes, the target decays on its own, and decayTo 0 removes the item. Uses the shipped chain
+// dead goblin -> pile of bones -> gone (Data/items/corpses.json), only made faster.
+TEST_F(World, ItemsOnTilesDecayIntoTheirTarget)
+{
+	ItemTypes& types = game->mutableItems();
+	ASSERT_EQ(types.get(92)->decayTo, 93); // dead goblin -> pile of bones
+	ASSERT_EQ(types.get(93)->decayTo, NO_ITEM);
+	types.getMutable(92)->decayTime = 60;
+	types.getMutable(93)->decayTime = 60;
+	const Position where = game->map().spawn;
+	const auto find = [&](uint16_t id) -> const Item* {
+		const Tile* tile = game->map().getTile(where);
+		if (!tile) {
+			return nullptr;
+		}
+		for (const Item& item : tile->items()) {
+			if (item.typeId == id) {
+				return &item;
+			}
+		}
+		return nullptr;
+	};
+	Item corpse(92);
+	corpse.actionId = 77;
+	corpse.properties = {{"killer", "Knight"}};
+	ASSERT_TRUE(game->addItem(where, corpse));
+	ASSERT_NE(find(92), nullptr);
+	EXPECT_EQ(game->itemDecay().activeCount(), 1u);
+
+	ASSERT_TRUE(pump([&] { return find(93) != nullptr; }, 3000ms));
+	EXPECT_EQ(find(92), nullptr);
+	EXPECT_EQ(find(93)->actionId, 77);
+	ASSERT_NE(find(93)->property("killer"), nullptr);
+	EXPECT_EQ(*find(93)->property("killer"), "Knight");
+	EXPECT_EQ(game->itemDecay().activeCount(), 1u); // the bones decay on their own
+
+	ASSERT_TRUE(pump([&] { return find(93) == nullptr; }, 3000ms));
+	EXPECT_EQ(game->itemDecay().activeCount(), 0u);
+}
+
+TEST_F(World, CarriedItemsDecayAndSaveTheTimeLeft)
+{
+	auto client = enter("test@example.com", "TestPassword123");
+	ASSERT_TRUE(client->inWorld);
+	ItemTypes& types = game->mutableItems();
+	types.getMutable(91)->decayTime = 60; // dead wolf -> dead rat (which takes long)
+	types.getMutable(91)->decayTo = 90;
+	types.getMutable(90)->decayTime = 600000;
+	types.getMutable(90)->decayTo = NO_ITEM;
+	Player* player = game->getPlayerByName("Knight");
+	ASSERT_NE(player, nullptr);
+	ASSERT_EQ(game->giveItem(*player, Item(91)), 1);
+	const auto carried = [&](uint16_t id) {
+		for (size_t slot = 0; slot < client->world.inventory.slotCount(); ++slot) {
+			if (client->world.inventory.slot(slot) && client->world.inventory.slot(slot)->typeId == id) {
+				return true;
+			}
+		}
+		return false;
+	};
+	ASSERT_TRUE(pump([&] { return carried(91); }));
+	ASSERT_TRUE(pump([&] { return carried(90) && !carried(91); }, 3000ms));
+
+	game->savePlayer(*player);
+	std::ifstream saved(playersDirectory / "Knight.lua");
+	std::stringstream text;
+	text << saved.rdbuf();
+	EXPECT_NE(text.str().find("id = 90, decay = "), std::string::npos) << text.str();
 }

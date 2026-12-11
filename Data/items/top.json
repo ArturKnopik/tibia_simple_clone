@@ -1,29 +1,7 @@
 {
-    "items": [
-        {
-            "id": 80,
-            "name": "archway",
-            "kind": "top",
-            "sheet": "terrain",
-            "sprite": 97,
-            "width": 2,
-            "height": 2
-        },
-        {
-            "id": 81,
-            "name": "roof",
-            "kind": "top",
-            "sheet": "terrain",
-            "sprite": 99
-        },
-        {
-            "id": 82,
-            "name": "tree canopy",
-            "kind": "top",
-            "sheet": "terrain",
-            "sprite": 106,
-            "width": 2,
-            "height": 2
-        }
-    ]
+ "items": [
+  {"id":80,"name":"archway","kind":"top","sprite":{"sheet":"terrain","size":64,"x":32,"y":192}},
+  {"id":81,"name":"roof","kind":"top","sprite":{"sheet":"terrain","size":32,"x":96,"y":192}},
+  {"id":82,"name":"tree canopy","kind":"top","sprite":{"sheet":"terrain","size":64,"x":320,"y":192}}
+ ]
 }

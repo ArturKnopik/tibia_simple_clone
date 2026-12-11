@@ -23,7 +23,7 @@ stats:register()
 local steps = TalkAction("!steps")
 
 function steps.onSay(player, words, parameter)
-    player:sendMessage("You walked " .. (player:getStorage("steps") or 0) .. " steps.")
+    player:sendMessage("You walked " .. (player:getStorage(3) or 0) .. " steps.")
 end
 
 steps:register()

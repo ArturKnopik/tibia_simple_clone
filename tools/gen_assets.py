@@ -1,5 +1,6 @@
-"""Generates the game's pixel-art sprite sheets, the item types (Data/items.json + Data/items/*.json) and the
-asset index Data/assets.json (outfits, magic effects, missiles) (pure Python, no dependencies).
+"""Generates the game's pixel-art sprite sheets and the asset definitions (pure Python, no dependencies):
+Data/assets.json (the manifest), Data/assets/*.json (settings, sheets, outfits, effects, missiles) and
+Data/items/*.json (item types). Every sprite is written as the exact pixel rectangles of its sheet.
 Item appearance lives in the JSON files; game attributes (equipment slots, attack, armor, healing, ...) are
 assigned by the Lua scripts at startup (Lua/items/*.lua).
 Original art in a classic top-down 2D MMORPG style: 32x32 tiles, light from the top-left,
@@ -723,6 +724,59 @@ def spider(d, f):
     s.outline((16, 12, 10))
     return s
 
+def golem(d, f):
+    """One 64x64 (2x2 tiles) frame of a stone golem. It stands on the bottom-right tile of the sprite and
+    towers up/left over the other three (the client draws big outfits that way)."""
+    s = Spr(2 * T, 2 * T)
+    stone, moss, glow = (132, 126, 114), (82, 122, 58), (120, 220, 255)
+    sw = [0, 3, -3][f]
+    cx = 40  # body centre, over the creature's own tile (x 32..63) and the one to its left
+    side = d in (1, 3)
+    def X(x): return 2 * cx - x if d == 3 else x  # west mirrors east around the body centre
+    s.ellipse(cx, 61, 15, 3, (0, 0, 0), 70)
+    # legs
+    if side:
+        for lx, ph, k in ((cx - 7, sw, 0.8), (cx + 1, -sw, 1.0)):
+            x = X(lx + ph)
+            s.rect(min(x, X(lx + ph + 8)), 45, max(x, X(lx + ph + 8)) + 1, 62, mul(stone, k))
+    else:
+        s.rect(cx - 12, 45, cx - 3, 62 + (sw if f else 0) // 3, mul(stone, 0.9))
+        s.rect(cx + 3, 45, cx + 12, 62 - (sw if f else 0) // 3, mul(stone, 0.9))
+    # back arm (side view) behind the body
+    if side: s.ellipse(X(cx - 6), 38 - sw // 2, 5, 11, mul(stone, 0.75))
+    # torso
+    s.ellipse(cx, 35, 17 if not side else 13, 14, stone)
+    s.rect(cx - (14 if not side else 11), 34, cx + (14 if not side else 11) + 1, 47, stone)
+    # arms and fists
+    if side:
+        s.ellipse(X(cx + 5), 38 + sw // 2, 5, 11, mul(stone, 0.95))
+        s.ellipse(X(cx + 6), 50 + sw // 2, 6, 5, mul(stone, 1.05))
+    else:
+        for ax, ph in ((cx - 19, sw), (cx + 19, -sw)):
+            s.ellipse(ax, 37 + ph // 2, 5, 11, mul(stone, 0.9))
+            s.ellipse(ax, 49 + ph // 2, 6, 5, mul(stone, 1.05))
+    # head: a smaller boulder sunk between the shoulders
+    s.ellipse(X(cx + (3 if side else 0)), 19, 8, 7, mul(stone, 1.05))
+    if d == 2:
+        s.rect(cx - 5, 19, cx - 2, 21, glow); s.rect(cx + 2, 19, cx + 5, 21, glow)
+    elif side:
+        x = X(cx + 7)
+        s.rect(min(x, X(cx + 9)), 19, max(x, X(cx + 9)) + 1, 21, glow)
+    # cracks and moss (same pattern in every frame, so the golem does not flicker)
+    rnd = random.Random(7 + d)
+    for _ in range(6):
+        x, y = cx + rnd.randrange(-11, 12), rnd.randrange(28, 46)
+        s.line(X(x), y, X(x + rnd.randrange(-3, 4)), y + rnd.randrange(2, 6), mul(stone, 0.6))
+    for mx, my in ((cx - 10, 26), (cx + 9, 27), (cx - 2, 23)):
+        if s.get(X(mx), my): s.ellipse(X(mx), my, 3, 2, moss)
+    s.shade(1.2, 0.72)
+    s.outline((24, 22, 20))
+    return s
+
+# Outfits bigger than one tile: (name, painter, width, height) in tiles. Their sprites follow each other left to
+# right and wrap to the sheet's left edge, `height` rows lower (OutfitType::topLeftCell in shared/Assets/Assets.h).
+BIG_OUTFITS = [('golem', golem, 2, 2)]
+
 # (name, painter) - the name is how scripts and accounts refer to an outfit
 OUTFITS = [
     # players / npcs
@@ -741,13 +795,36 @@ OUTFITS = [
 OUTFIT_NAMES = ['knight', 'mage', 'ranger', 'guard', 'rat', 'wolf', 'goblin', 'skeleton', 'spider']
 OUTFIT_FRAMES = 3  # walk frames per direction; directions north, east, south, west follow each other
 
+OUTFIT_COLUMNS = 12  # one row per 1x1 outfit: 4 directions x OUTFIT_FRAMES
+
+def top_left_cell(index, sprite_number, width, height, columns=OUTFIT_COLUMNS):
+    """Sheet cell of the top-left corner of sprite `sprite_number` of an outfit starting at `index`."""
+    start_column, start_row = index % columns, index // columns
+    in_first_row = max(1, (columns - start_column) // width)
+    if sprite_number < in_first_row:
+        return start_row * columns + start_column + sprite_number * width
+    remaining = sprite_number - in_first_row
+    per_row = max(1, columns // width)
+    return (start_row + (1 + remaining // per_row) * height) * columns + (remaining % per_row) * width
+
+def outfit_layout():
+    """(name, painter, index, width, height) of every outfit; big outfits start on a fresh row after the others."""
+    layout = [(n, fn, i * OUTFIT_COLUMNS, 1, 1) for i, (n, fn) in enumerate(zip(OUTFIT_NAMES, OUTFITS))]
+    row = len(OUTFITS)
+    for name, fn, w, h in BIG_OUTFITS:
+        layout.append((name, fn, row * OUTFIT_COLUMNS, w, h))
+        last = top_left_cell(row * OUTFIT_COLUMNS, 4 * OUTFIT_FRAMES - 1, w, h)
+        row = last // OUTFIT_COLUMNS + h
+    return layout, row
+
 def gen_outfits():
     assert len(OUTFIT_NAMES) == len(OUTFITS)
-    sh = Sheet(12, len(OUTFITS))
-    for o, fn in enumerate(OUTFITS):
+    layout, rows = outfit_layout()
+    sh = Sheet(OUTFIT_COLUMNS, rows)
+    for name, fn, index, w, h in layout:
         for d in range(4):
-            for f in range(3):
-                sh.place(o * 12 + d * 3 + f, fn(d, f))
+            for f in range(OUTFIT_FRAMES):
+                sh.place(top_left_cell(index, d * OUTFIT_FRAMES + f, w, h), fn(d, f))
     sh.save('Assets/Sprites/outfits.png')
 
 EFFECT_NAMES = ['teleport', 'puff', 'hearts', 'blood', 'block']
@@ -813,7 +890,7 @@ def gen_missiles():
         sh.place(2 * MISSILE_FRAMES + f, s)
     sh.save('Assets/Sprites/missiles.png')
 
-# ------------------------------------------------------------------ terrain sheet + items.json
+# ------------------------------------------------------------------ terrain sheet + item types
 
 def gen_terrain_and_items():
     sh = Sheet(16, 10)
@@ -842,6 +919,8 @@ def gen_terrain_and_items():
         if w > 1: d['width'] = w
         if h > 1: d['height'] = h
         d.update(kw)
+        if file == 'corpses' and kind == 'common':
+            d['decayTime'] = CORPSE_DECAY_MS; d['decayTo'] = CORPSE_DECAY_TO.get(iid, 0)
         items.append((file or KIND_FILES[kind], d))
     # big sprites first so they get aligned room in the sheet
     item(22, 'tree', 'bottom', tree(1), blocking=True)
@@ -900,41 +979,90 @@ def gen_terrain_and_items():
     sh.save('Assets/Tilesets/terrain.png')
     write_items(items)
 
-# Data/items.json lists the sub-files; each Data/items/<file>.json holds {"items": [...]}.
-# Same layout as ItemTypes::save in the map editor, so saving there produces no spurious diffs.
+# Asset layout (format version 3): Data/assets.json only lists the files; every file holds any combination of
+# sections. Written like Assets::saveItems in the map editor (one element per line), so saving there produces no
+# spurious diffs.
 KIND_FILES = {'ground': 'ground', 'border': 'borders', 'bottom': 'objects', 'common': 'common', 'top': 'top'}
 ITEM_FILES = ['ground', 'borders', 'objects', 'common', 'corpses', 'top']
+ASSET_FILES = ['assets/settings.json'] + [f'items/{n}.json' for n in ITEM_FILES] + ['assets/outfits.json',
+                                                                                  'assets/animations.json']
+SHEETS = {'terrain': ('Assets/Tilesets/terrain.png', 16), 'outfits': ('Assets/Sprites/outfits.png', OUTFIT_COLUMNS),
+          'effects': ('Assets/Sprites/effects.png', EFFECT_FRAMES),
+          'missiles': ('Assets/Sprites/missiles.png', MISSILE_FRAMES)}  # name: (image, columns of T pixels)
+UNSYNCHRONISED = {'torch'}  # each instance starts at a random frame
+CORPSE_DECAY_MS = 30000     # corpses decay after this time...
+CORPSE_DECAY_TO = {91: 93, 92: 93}  # ...into another item (dead wolf / dead goblin -> pile of bones), else they vanish
 
 def compact(v):
     return json.dumps(v, separators=(',', ':'), ensure_ascii=False)
 
-def write_items(items):
-    os.makedirs('Data/items', exist_ok=True)
-    for name in ITEM_FILES:
-        group = sorted((d for f, d in items if f == name), key=lambda d: d['id'])
-        with open(f'Data/items/{name}.json', 'w', encoding='utf-8', newline='\n') as f:
-            f.write('{\n "items": [\n' + ',\n'.join('  ' + compact(d) for d in group) + '\n ]\n}\n')
-    with open('Data/items.json', 'w', encoding='utf-8', newline='\n') as f:
-        f.write('{\n "version": 2,\n "tileSize": 32,\n "defaultMaxStack": 100,\n'
-                ' "sheets": ' + compact({'terrain': 'Assets/Tilesets/terrain.png'}) + ',\n'
-                ' "files": ' + compact([f'items/{n}.json' for n in ITEM_FILES]) + '\n}\n')
+def write_asset_file(path, content):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    lines = []
+    for key, value in content.items():
+        if isinstance(value, list) and value and isinstance(value[0], dict):
+            body = '[\n' + ',\n'.join('  ' + compact(e) for e in value) + '\n ]'
+        else:
+            body = compact(value)
+        lines.append(' ' + json.dumps(key) + ': ' + body)
+    with open(path, 'w', encoding='utf-8', newline='\n') as f:
+        f.write('{\n' + ',\n'.join(lines) + '\n}\n')
 
-# Data/assets.json: every outfit, magic effect and missile with its sheet cells and timing. Server, client and
-# scripts refer to them by id or name; nothing about them is built into the engine.
+def cell_rect(sheet, index):
+    columns = SHEETS[sheet][1]
+    return {'x': index % columns * T, 'y': index // columns * T}
+
+def sprite_json(sheet, cells, w, h, frame_ms=None, synchronised=True):
+    """The sprite of an element: sheet, size in pixels and the top-left pixel of every frame."""
+    sprite = {'sheet': sheet, 'size': w * T if w == h else [w * T, h * T]}
+    if len(cells) == 1:
+        sprite.update(cell_rect(sheet, cells[0]))
+        return sprite
+    sprite['frames'] = [cell_rect(sheet, c) for c in cells]
+    sprite['frameMs'] = frame_ms
+    if not synchronised: sprite['isSynchronised'] = False
+    return sprite
+
+def write_items(items):
+    for name in ITEM_FILES:
+        group = []
+        for f, d in sorted(((f, d) for f, d in items if f == name), key=lambda e: e[1]['id']):
+            w, h, frames = d.pop('width', 1), d.pop('height', 1), d.pop('frames', 1)
+            first = d.pop('sprite')
+            cells = [first + i * w for i in range(frames)]
+            sheet, frame_ms = d.pop('sheet'), d.pop('frameMs', None)
+            out = {'id': d.pop('id'), 'name': d.pop('name'), 'kind': d.pop('kind')}
+            out['sprite'] = sprite_json(sheet, cells, w, h, frame_ms, out['name'] not in UNSYNCHRONISED)
+            out.update(d)  # flags, description, decay
+            group.append(out)
+        write_asset_file(f'Data/items/{name}.json', {'items': group})
+
 def write_assets():
+    """Settings, sheets, outfits, effects and missiles, and the manifest listing every asset file."""
+    outfits = []
+    for i, (name, fn, index, w, h) in enumerate(outfit_layout()[0]):
+        directions = {}
+        for direction, direction_name in enumerate(['north', 'east', 'south', 'west']):
+            cells = [top_left_cell(index, direction * OUTFIT_FRAMES + f, w, h) for f in range(OUTFIT_FRAMES)]
+            directions[direction_name] = {'frames': [cell_rect('outfits', c) for c in cells]}
+        outfits.append({'id': i, 'name': name, 'sheet': 'outfits', 'size': w * T if w == h else [w * T, h * T],
+                        'directions': directions})
     def anim(i, name, sheet, frames, frame_ms):
-        return {'id': i, 'name': name, 'sheet': sheet, 'index': i * frames, 'frames': frames, 'frameMs': frame_ms}
-    outfits = [{'id': i, 'name': n, 'sheet': 'outfits', 'index': i * 4 * OUTFIT_FRAMES, 'frames': OUTFIT_FRAMES}
-               for i, n in enumerate(OUTFIT_NAMES)]
+        return {'id': i, 'name': name,
+                'sprite': sprite_json(sheet, [i * frames + f for f in range(frames)], 1, 1, frame_ms)}
     effects = [anim(i, n, 'effects', EFFECT_FRAMES, 120) for i, n in enumerate(EFFECT_NAMES)]
     missiles = [anim(i, n, 'missiles', MISSILE_FRAMES, 80) for i, n in enumerate(MISSILE_NAMES)]
-    data = {'version': 1, 'sheets': {'outfits': 'Assets/Sprites/outfits.png', 'effects': 'Assets/Sprites/effects.png',
-                                     'missiles': 'Assets/Sprites/missiles.png'},
-            'missileMsPerTile': 60, 'outfits': outfits, 'effects': effects, 'missiles': missiles}
-    with open('Data/assets.json', 'w', encoding='utf-8', newline=chr(10)) as f:
-        json.dump(data, f, indent=1)
-        f.write(chr(10))
+    write_asset_file('Data/assets/settings.json', {
+        'settings': {'tileSize': T, 'defaultMaxStack': 100, 'missileMsPerTile': 60},
+        'sheets': {name: image for name, (image, columns) in SHEETS.items()}})
+    write_asset_file('Data/assets/outfits.json', {'outfits': outfits})
+    write_asset_file('Data/assets/animations.json', {'effects': effects, 'missiles': missiles})
+    write_asset_file('Data/assets.json', {'version': 3, 'files': ASSET_FILES})
 
 if __name__ == '__main__':
-    gen_terrain_and_items(); gen_outfits(); gen_effects(); gen_missiles(); write_assets()
+    import sys
+    if '--outfits' in sys.argv:  # only the outfit sheet and the asset index (keeps edited item files)
+        gen_outfits(); write_assets()
+    else:
+        gen_terrain_and_items(); gen_outfits(); gen_effects(); gen_missiles(); write_assets()
     print('assets generated')

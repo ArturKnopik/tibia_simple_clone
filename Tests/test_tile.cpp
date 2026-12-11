@@ -1,8 +1,9 @@
+#include "Assets/Assets.h"
 #include "Core/Paths.h"
 #include "Map/Map.h"
 #include "Map/Viewport.h"
 #include "Protocol/Protocol.h"
-#include "Serialization/MapIO.h"
+#include "Map/MapIO.h"
 
 #include <algorithm>
 #include <filesystem>
@@ -143,9 +144,10 @@ TEST(MapIO, RoundTripWithTransitions)
 TEST(MapIO, ShippedMapsLoad)
 {
 	const auto root = findDataRoot();
-	ItemTypes types;
+	Assets assets;
+	const ItemTypes& types = assets.items;
 	std::string error;
-	ASSERT_TRUE(types.load(root / "Data" / "items.json", error)) << error;
+	ASSERT_TRUE(assets.load(root / "Data" / "assets.json", error)) << error;
 	for (const char* file : {"Maps/world.json"}) {
 		Map map;
 		EXPECT_TRUE(loadMap(root / file, map, types, error)) << file << ": " << error;
@@ -310,13 +312,14 @@ TEST(TileStacks, ItemsWithScriptsDoNotMergeAndCapacityIsChecked)
 	EXPECT_EQ(tile.newStacksNeeded(Item(50, 95), types), 1u);  // 90 fit onto the plain stack
 }
 
-TEST(TileStacks, MaxStackComesFromItemsJson)
+TEST(TileStacks, MaxStackComesFromTheItemDefinitions)
 {
 	const auto root = findDataRoot();
-	ItemTypes types;
+	Assets assets;
+	const ItemTypes& types = assets.items;
 	std::string error;
-	ASSERT_TRUE(types.load(root / "Data" / "items.json", error)) << error;
-	EXPECT_EQ(types.defaultMaxStack, DEFAULT_MAX_STACK);
+	ASSERT_TRUE(assets.load(root / "Data" / "assets.json", error)) << error;
+	EXPECT_EQ(assets.settings.defaultMaxStack, DEFAULT_MAX_STACK);
 	EXPECT_EQ(types.maxStackOf(64), 100); // gold coin: default
 	EXPECT_EQ(types.maxStackOf(65), 20);  // apple: own maxStack
 	EXPECT_EQ(types.maxStackOf(67), 1);   // sword: not stackable

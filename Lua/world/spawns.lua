@@ -24,7 +24,16 @@ Spawn{center = {x = 70, y = 24, z = 7}, radius = 3, respawn = 45, monsters = {
     {name = "Wolf", count = 1},
 }}
 
+-- a lone stone golem in the northern meadow (sample of a 2x2 outfit)
+Spawn{center = {x = 24, y = 4, z = 7}, radius = 2, respawn = 90, monsters = {
+    {name = "Stone Golem", count = 1},
+}}
+
 Spawn{center = {x = 58, y = 25, z = 7}, radius = 3, respawn = 25, monsters = {
     {name = "Rat", count = 2},
     {name = "Stray Dog", count = 1},
+}}
+
+Spawn{center = {x = 27, y = 20, z = 8}, radius = 3, respawn = 30, monsters = {
+    {name = "Stone Golem", count = 1},
 }}

@@ -22,7 +22,7 @@ void writeText(const std::filesystem::path& file, const std::string& text)
 TEST(ClientSettings, MissingFileGivesDefaults)
 {
 	ClientSettings settings;
-	settings.fontSize = 3;
+	settings.fontSize = 5;
 	std::string error;
 	EXPECT_TRUE(loadSettings(tempFile("g2d_no_such_settings.json"), settings, error));
 	EXPECT_EQ(settings, ClientSettings{});

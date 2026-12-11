@@ -1,0 +1,4 @@
+{
+ "settings": {"tileSize":32,"defaultMaxStack":100,"missileMsPerTile":60},
+ "sheets": {"effects":"Assets/Sprites/effects.png","missiles":"Assets/Sprites/missiles.png","outfits":"Assets/Sprites/outfits.png","terrain":"Assets/Tilesets/terrain.png"}
+}

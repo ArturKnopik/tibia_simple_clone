@@ -10,7 +10,7 @@
 # Options: --filter <gtest filter>, --no-build, --clean, --open, --fail-under <percent>,
 #          --out <dir> (default build-coverage/coverage), --vcpkg-root <path> (default $VCPKG_ROOT).
 # Output: html/index.html, coverage.xml (Cobertura), summary.txt, tests.xml (GoogleTest).
-# Counted sources: shared, Server, Client, MapEditor, Gui. Exit codes: 0 ok, 1 failure, 2 missing tools.
+# Counted sources: Libraries, Server, Client, MapEditor. Exit codes: 0 ok, 1 failure, 2 missing tools.
 set -euo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -74,16 +74,11 @@ fi
 if [ "$no_build" = 0 ]; then
     if [ ! -f "$build_dir/CMakeCache.txt" ]; then
         printf '\n== Configure (coverage) ==\n'
-        generator=()
-        if command -v ninja >/dev/null 2>&1; then generator=(-G Ninja); fi
-        # Client/editor stay on: Tests links game_client_core, map_editor_core and game_gui
-        "$cmake_exe" -S "$root" -B "$build_dir" ${generator[@]+"${generator[@]}"} \
-            -DCMAKE_TOOLCHAIN_FILE="$vcpkg_root/scripts/buildsystems/vcpkg.cmake" \
-            -DCMAKE_CXX_COMPILER="$cxx" -DCMAKE_BUILD_TYPE=Debug -DGAME2D_COVERAGE=ON \
-            -DGAME2D_BUILD_CLIENT=ON -DGAME2D_BUILD_EDITOR=ON -DGAME2D_BUILD_TESTS=ON
+        # preset "unix-coverage": Debug, GAME2D_COVERAGE=ON, client/editor on (Tests links their libraries)
+        (cd "$root" && "$cmake_exe" --preset unix-coverage -DCMAKE_CXX_COMPILER="$cxx")
     fi
     printf '\n== Build Tests (Debug) ==\n'
-    "$cmake_exe" --build "$build_dir" --target Tests --parallel
+    (cd "$root" && "$cmake_exe" --build --preset unix-coverage --parallel)
 fi
 
 tests_exe="$build_dir/bin/Tests"
@@ -102,8 +97,8 @@ test_exit=0
 
 printf '\n== Coverage report ==\n'
 gcovr_args=(--root "$root" --object-directory "$build_dir" --gcov-executable "$gcov_cmd"
-    --filter "$root/shared/" --filter "$root/Server/" --filter "$root/Client/"
-    --filter "$root/MapEditor/" --filter "$root/Gui/"
+    --filter "$root/Libraries/" --filter "$root/Server/" --filter "$root/Client/"
+    --filter "$root/MapEditor/"
     --html-details "$out_dir/html/index.html" --cobertura "$out_dir/coverage.xml"
     --txt "$out_dir/summary.txt" --print-summary)
 # gcovr checks the threshold itself: exit code 2 = line coverage too low (the reports are still written)
@@ -115,7 +110,7 @@ gcovr_exit=0
 python3 - "$out_dir/coverage.xml" "$root" <<'PY' | tee -a "$out_dir/summary.txt" || true
 import os, sys, xml.etree.ElementTree as ET
 cov, root = sys.argv[1], sys.argv[2]
-modules = ['shared', 'Server', 'Client', 'MapEditor', 'Gui']
+modules = ['Libraries', 'Server', 'Client', 'MapEditor']
 stats = {m: [0, 0, 0] for m in modules}
 tree = ET.parse(cov)
 src = (tree.findtext('sources/source') or root)

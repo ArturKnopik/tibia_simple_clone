@@ -2,17 +2,51 @@
   "version": 3,
   "configurePresets": [
     {
-      "name": "windows",
-      "generator": "Visual Studio 17 2022",
-      "architecture": "x64",
-      "binaryDir": "${sourceDir}/vstudio",
+      "name": "base",
+      "hidden": true,
+      "binaryDir": "${sourceDir}/build",
       "cacheVariables": {
         "CMAKE_TOOLCHAIN_FILE": "$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake",
-        "VCPKG_TARGET_TRIPLET": "x64-windows"
+        "GAME2D_BUILD_CLIENT": "ON",
+        "GAME2D_BUILD_EDITOR": "ON",
+        "GAME2D_BUILD_TESTS": "ON"
       }
+    },
+    {
+      "name": "default",
+      "displayName": "Windows: Server, Client, MapEditor and Tests",
+      "inherits": "base",
+      "generator": "Visual Studio 17 2022",
+      "architecture": "x64",
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows" }
+    },
+    {
+      "name": "coverage",
+      "displayName": "Windows: Tests with code coverage (tools/coverage.ps1)",
+      "inherits": "default",
+      "binaryDir": "${sourceDir}/build-coverage",
+      "cacheVariables": { "GAME2D_COVERAGE": "ON" }
+    },
+    {
+      "name": "unix",
+      "displayName": "Linux/macOS: Server, Client, MapEditor and Tests",
+      "inherits": "base",
+      "condition": { "type": "notEquals", "lhs": "${hostSystemName}", "rhs": "Windows" },
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
+    },
+    {
+      "name": "unix-coverage",
+      "displayName": "Linux/macOS: Tests with code coverage (tools/coverage.sh)",
+      "inherits": "unix",
+      "binaryDir": "${sourceDir}/build-coverage",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug", "GAME2D_COVERAGE": "ON" }
     }
   ],
   "buildPresets": [
-    { "name": "release", "configurePreset": "windows", "configuration": "Release" }
+    { "name": "release", "configurePreset": "default", "configuration": "Release" },
+    { "name": "debug", "configurePreset": "default", "configuration": "Debug" },
+    { "name": "coverage", "configurePreset": "coverage", "configuration": "Debug", "targets": ["Tests"] },
+    { "name": "unix", "configurePreset": "unix" },
+    { "name": "unix-coverage", "configurePreset": "unix-coverage", "targets": ["Tests"] }
   ]
 }
